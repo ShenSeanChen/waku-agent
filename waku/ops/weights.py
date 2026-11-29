@@ -32,6 +32,7 @@ import json
 import math
 import mmap
 import re
+import shlex
 import struct
 import subprocess
 import threading
@@ -454,11 +455,53 @@ def ollama_json(method: str, path: str, body: dict | None = None, timeout: float
     return resp.status, obj
 
 
-def run_request(model: str, prompt: str) -> dict:
-    """The body of one streamed generation: no thinking, and the top 5
+def run_request(model: str, prompt: str, think: bool = False) -> dict:
+    """The body of one streamed generation: thinking as asked, and the top 5
     candidates for every piece (Ollama 0.40 and later)."""
-    return {"model": model, "prompt": prompt, "stream": True, "think": False,
+    return {"model": model, "prompt": prompt, "stream": True, "think": bool(think),
             "logprobs": True, "top_logprobs": 5, "options": {"temperature": 0.6}}
+
+
+# Models that write their thinking whatever they are asked: the switch is on
+# and cannot be turned off for them.
+ALWAYS_THINK = ("deepseek-r1",)
+
+
+def thinking(model: str) -> dict:
+    """Can this model think before it answers, and can that be turned off?"""
+    try:
+        _st, obj = ollama_json("POST", "/api/show", {"model": model}, timeout=10)
+    except OSError:
+        obj = {}
+    can = "thinking" in (obj.get("capabilities") or [])
+    return {"can": can, "locked": can and model.split(":")[0] in ALWAYS_THINK}
+
+
+PROMPT_LIMIT = 500
+
+
+def terminal_command(model: str, prompt: str, think: bool = False) -> str:
+    """The shell line the Ollama button runs: ``ollama run <model> --verbose
+    [--think=...] <prompt>``.
+
+    The model name and the prompt come from a web request and end up in a
+    shell, so both go through ``shlex.quote``: whatever they hold, the shell
+    reads each as one word. The prompt loses anything that is not printable
+    (a newline would end the line in Terminal) and stops at 500 characters."""
+    clean = "".join(c for c in prompt[:PROMPT_LIMIT] if c.isprintable())
+    th = thinking(model)
+    flag = f" --think={'true' if (th['locked'] or think) else 'false'}" if th["can"] else ""
+    return f"ollama run {shlex.quote(model)} --verbose{flag} {shlex.quote(clean)}"
+
+
+def terminal_script(command: str) -> list[str]:
+    """``osascript`` arguments that open Terminal and type ``command``.
+
+    AppleScript reads the command inside double quotes, where a backslash and
+    a double quote are the two characters that mean something."""
+    esc = command.replace("\\", "\\\\").replace('"', '\\"')
+    return ["-e", 'tell application "Terminal" to activate',
+            "-e", f'tell application "Terminal" to do script "{esc}"']
 
 
 def _sysctl(key: str) -> str | None:
@@ -526,6 +569,8 @@ def answer_get(route: str, q: dict) -> tuple[int, dict]:
             return 200, obj
         if route == "machine":
             return 200, machine()
+        if route == "thinking":
+            return 200, thinking(q.get("name", ""))
         return 404, {"error": "not found"}
     except KeyError as e:
         return 404, {"error": str(e.args[0])}

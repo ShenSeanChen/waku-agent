@@ -280,6 +280,10 @@ NETWORK_CALLERS = {
     ("judgment.js", "loadJudgmentArena"): "background",
     ("judgment.js", "runJudgmentArena"): "user",
     ("main.js", "refresh"): "background",
+    # the sidebar's star count: one read of api.github.com at page load, cached
+    # six hours. It never reaches this server or a hosted gateway, so there is
+    # no container for it to keep awake and no header to carry.
+    ("main.js", "loadGithubStars"): "user",
     ("observe.js", "loadObservability"): "background",
     ("hosted.js", "loadHostedSlack"): "background",   # spec 030: the Slack card's facts, from the gateway
     ("observe.js", "obsJudge"): "user",   # spec 015: the "Judge this turn" click
@@ -315,6 +319,7 @@ NETWORK_CALLERS = {
     # and the Run button
     ("model.js", "mwGet"): "background",
     ("model.js", "mwStartRun"): "user",
+    ("model.js", "mwOpenTerminal"): "user",   # the Ollama button: one click, one Terminal
 }
 
 # The other ways a browser can put bytes on the wire, denied by name. This is

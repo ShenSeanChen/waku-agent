@@ -231,6 +231,24 @@ function wireResizer(id, cssVar, key, fromRight, min, max){
     document.addEventListener("mouseup", up);
   };
 }
+// GitHub stars beside the mark in the sidebar. One public, unauthenticated read
+// of api.github.com, kept for six hours in this browser; offline or
+// rate-limited, the number is simply not shown. It is the page's only request
+// to a host other than its own.
+function loadGithubStars(){
+  const stars = document.getElementById("gh-stars");
+  if (!stars) return;
+  const show = n => { stars.textContent = "\u2605 " + (n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : n); };
+  let c = null; try { c = JSON.parse(localStorage.getItem("ghStars") || "null"); } catch (_){}
+  if (c && typeof c.n === "number") show(c.n);
+  if (c && Date.now() - c.t <= 6 * 3600 * 1000) return;
+  fetch("https://api.github.com/repos/ShenSeanChen/waku-agent").then(r => r.ok ? r.json() : null).then(j => {
+    if (!j || typeof j.stargazers_count !== "number") return;
+    show(j.stargazers_count);
+    try { localStorage.setItem("ghStars", JSON.stringify({n: j.stargazers_count, t: Date.now()})); } catch (_){}
+  }).catch(() => {});
+}
+
 function wireChrome(){
   // The dock keeps its drag handle. The rail collapses instead of resizing,
   // and the collapse is not remembered: a rail that reopens closed hides the
@@ -269,12 +287,16 @@ function wireChrome(){
     if (narrow()) setDrawer(!rail.classList.contains("open"), true);
     else { rail.classList.toggle("collapsed"); label(); }
   };
+  // the same action from inside the sidebar: its own hide button
+  const closer = document.getElementById("nav-close");
+  if (closer) closer.onclick = () => { if (narrow()) setDrawer(false, true); else { rail.classList.add("collapsed"); label(); if (opener) opener.focus(); } };
   if (scrim) scrim.onclick = () => setDrawer(false, true);
   // going to a page closes the drawer; the page is what the person asked for
   rail.addEventListener("click", e => { if (e.target.closest("a[data-v]") && rail.classList.contains("open")) setDrawer(false, false); });
   document.addEventListener("keydown", e => {
     if (e.key === "Escape" && rail.classList.contains("open")){ e.preventDefault(); setDrawer(false, true); }
   });
+  loadGithubStars();
   // crossing 768px: a drawer left open has no meaning in a wide window
   window.matchMedia("(max-width:767px)").addEventListener("change", () => { rail.classList.remove("open"); label(); });
   label();
