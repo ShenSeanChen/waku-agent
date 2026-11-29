@@ -439,16 +439,22 @@ function mwRenderTensor(){
   if (grid){
     let max = 0;
     if (!showCodes) for (const row of grid) for (const v of row) if (v !== null && Math.abs(v) > max) max = Math.abs(v);
-    h += `<div class="mw-grid-wrap"><table class="mw-grid${showCodes ? " codes" : ""}"><thead><tr><th class="r"></th>` +
-      grid[0].map((_, c) => `<th>${c}</th>`).join("") + `</tr></thead><tbody>` +
-      grid.map((row, r) => `<tr><th class="r">${r}</th>` + row.map(v => showCodes
-        ? `<td style="${mwCodeStyle(v, d.code_levels)}">${v}</td>`
-        : `<td style="${mwCellStyle(v, max)}">${v === null ? "n/a" : v.toFixed(4)}</td>`).join("") + `</tr>`).join("") +
+    // The corner, a gap, then the far edge: the last rows and columns of the
+    // whole table, so the page shows how far the table really goes.
+    const rid = d.row_ids || grid.map((_, i) => i), cid = d.col_ids || grid[0].map((_, i) => i);
+    const cgap = cid.findIndex((c, i) => i > 0 && c !== cid[i - 1] + 1), rgap = rid.findIndex((r, i) => i > 0 && r !== rid[i - 1] + 1);
+    const cell = v => showCodes ? `<td style="${mwCodeStyle(v, d.code_levels)}">${v}</td>`
+      : `<td style="${mwCellStyle(v, max)}">${v === null ? "n/a" : v.toFixed(4)}</td>`;
+    const gapTd = `<td class="mw-gap" aria-hidden="true">&hellip;</td>`;
+    const line = (cells, lead) => `<tr>${lead}` + cells.map((x, i) => (i === cgap ? gapTd : "") + x).join("") + `</tr>`;
+    h += `<div class="mw-grid-wrap"><table class="mw-grid${showCodes ? " codes" : ""}"><thead>` +
+      line(cid.map(c => `<th>${mwCommas(c)}</th>`), `<th class="r"></th>`) + `</thead><tbody>` +
+      grid.map((row, i) => (i === rgap ? line(cid.map(() => `<td class="mw-gap" aria-hidden="true">&#8942;</td>`), `<th class="r mw-gap">&#8942;</th>`) : "") +
+        line(row.map(cell), `<th class="r">${mwCommas(rid[i])}</th>`)).join("") +
       `</tbody></table></div>`;
     h += `<p class="mw-meaning">One table is one grid of numbers. This model is <b>${mwCommas(mwModel.totals.tensor_count)}</b> of them.</p>`;
     if (!showCodes) h += `<p>${uiLink("Watch these tables run a prompt &rarr;", "#model/run")}</p>`;
-    h += `<p class="mw-soft">Showing the top-left <b>${d.rows} &times; ${d.cols}</b> of <b>${mwCommas(R)} &times; ${mwCommas(C)}</b>` +
-      `.</p>`;
+    h += `<p class="mw-soft">Showing the top-left corner and the last rows and columns of <b>${mwCommas(R)} &times; ${mwCommas(C)}</b>. The dots stand for everything in between.</p>`;
     if (showCodes && !d.values) h += uiNotice("warn", "These are the raw stored codes, not decoded numbers.");
     else if (showCodes) h += `<p class="mw-soft">To save space the file keeps each number as one of only <b>${d.code_levels} levels</b> (0 to ${d.code_levels - 1}), plus a scale for each small group. That is how a ${(mwModel.totals.file_size / 1e9).toFixed(1)} GB file holds ${mwShort(mwModel.totals.total_weights)} numbers.</p>`;
   } else {
@@ -462,7 +468,7 @@ async function mwSelectTensor(name){
   mwRenderWhere();
   const id = ++mwReq;
   try {
-    const d = await mwGet("tensor", {name: mwModel.name, tensor: name, rows: 16, cols: 16});
+    const d = await mwGet("tensor", {name: mwModel.name, tensor: name, rows: 9, cols: 9, tail: 2});
     if (id !== mwReq) return;
     mwTensor = d; mwRenderTensor();
   } catch (e){ if (id === mwReq) mwEl("mw-tensor").innerHTML = uiNotice("failed", esc(e.message)); }
@@ -473,7 +479,7 @@ async function mwLoadTokens(){
   try {
     const d = await mwGet("tokens", {name: mwModel.name, start, count: MW_TOKENS_PER_PAGE});
     mwEl("mw-tstart").value = d.start;
-    mwEl("mw-vocab-l").textContent = "Every token this model knows, " + mwCommas(d.total) + " of them, by number. Ġ marks a leading space.";
+    mwEl("mw-vocab-l").textContent = "Every token this model knows, " + mwCommas(d.total) + " of them. The grey number is the token's id: its row in the way-in table. Ġ means a space before it, Ċ means a new line. A token can be a word, a piece of a word, one Chinese character, or a bit of code.";
     mwEl("mw-tokens").innerHTML = d.tokens.map(t => `<span class="mw-tok"><i>${t.id}</i>${esc(t.text)}</span>`).join("") ||
       `<span class="mw-soft">This file has no token list.</span>`;
   } catch (e){ mwEl("mw-tokens").innerHTML = `<span class="mw-soft">${esc(e.message)}</span>`; }
