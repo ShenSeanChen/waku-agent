@@ -25,6 +25,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import threading
 import time
 from dataclasses import asdict
@@ -1690,16 +1692,34 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             body = {}
         body = body if isinstance(body, dict) else {}
-        if body.get("action") != "run":
+        if body.get("action") not in ("run", "terminal"):
             self._send_json(404, {"error": "not found"})
             return
         name = str(body.get("model") or "")
         if name not in {m["name"] for m in weights.list_models()}:
             self._send_json(404, {"error": f"model {name!r} is not installed in Ollama"})
             return
+        if body.get("action") == "terminal":
+            # Open the Mac's Terminal on the same prompt, run by Ollama itself,
+            # so a person can see the raw speed next to the page. This is the
+            # one route that starts a program a person can see, so it runs only
+            # on their own Mac: never hosted, where the "Mac" is a container.
+            if sys.platform != "darwin" or handover.enabled():
+                self._send_json(400, {"error": "Opening Terminal only works on your own Mac."})
+                return
+            cmd = weights.terminal_command(name, str(body.get("prompt") or ""), bool(body.get("think")))
+            try:
+                subprocess.run(["osascript", *weights.terminal_script(cmd)],
+                               check=True, capture_output=True, timeout=15)
+            except (OSError, subprocess.SubprocessError) as e:
+                self._send_json(502, {"error": f"Could not open Terminal: {e}"})
+                return
+            self._send_json(200, {"ok": True, "command": cmd})
+            return
         try:
             conn, resp = weights.ollama("POST", "/api/generate",
-                                        weights.run_request(name, str(body.get("prompt") or "")))
+                                        weights.run_request(name, str(body.get("prompt") or ""),
+                                                            think=bool(body.get("think"))))
         except OSError as e:
             self._send_json(502, {"error": f"Ollama is not reachable: {e}"})
             return

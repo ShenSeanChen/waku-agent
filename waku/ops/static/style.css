@@ -1275,8 +1275,10 @@ main h3{font-family:var(--face-mono);font-size:var(--text-xs);color:var(--text-f
 .mw-tok i{font-style:normal;color:var(--text-faint);margin-right:var(--spacing)}
 
 /* 2. press Enter */
-.mw-prompt{display:flex;gap:var(--space-3);margin-bottom:var(--space-4)}
-.mw-prompt input{flex:1;min-width:0;font-family:var(--face-mono);font-size:var(--text-lg)}
+.mw-prompt{display:flex;gap:var(--space-3);margin-bottom:var(--space-3)}
+.mw-prompt input{flex:1;min-width:0;font-family:var(--face-mono);font-size:var(--text-lg);background:transparent;
+  border:var(--rule-width) solid var(--input);border-radius:var(--radius);padding:var(--space-2) var(--space-3);color:var(--text-ink);outline:none}
+.mw-prompt input:focus{border-color:var(--accent)}
 .mw{container-type:inline-size}
 .mw-stations{display:grid;grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr) 20px minmax(0,1fr) 20px minmax(0,2.1fr) 20px minmax(0,1.1fr);grid-template-rows:260px auto;padding-bottom:var(--space-3)}
 @container (max-width:1000px){.mw-st>header .mw-ic,.mw-st>header .mw-soft{display:none}}
@@ -1346,3 +1348,32 @@ main h3{font-family:var(--face-mono);font-size:var(--text-xs);color:var(--text-f
 .mw-status-r{font-family:var(--face-mono);font-size:var(--text-xs);color:var(--text-muted)}
 /* the Models page's line of model files, each with a "Look inside" */
 .mw-inside{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin:var(--space-3) 0 0}
+
+/* The sidebar hides from a button inside it. The menu button beside the page
+   title only shows while the sidebar is hidden (wide windows). */
+.r-top .nav-close{margin-left:auto;padding:var(--spacing)}
+@media (min-width:768px){ .rail:not(.collapsed) ~ main #nav-open{display:none} }
+.r-bottom .r-gh-mark{display:inline-flex;align-items:center}
+.r-bottom .r-gh-mark svg{display:block}
+/* Run settings: speed, thinking, then Run. One row, wraps when narrow. */
+.mw-set{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3) var(--space-6);margin-bottom:var(--space-3)}
+.mw-set-g{display:flex;align-items:center;gap:var(--space-2);min-width:0}
+.mw-set-run{display:flex;gap:var(--space-2);margin-left:auto}
+.mw-seg{display:inline-flex;border:var(--rule-width) solid var(--input);border-radius:var(--radius);overflow:hidden}
+.mw-seg button{appearance:none;background:transparent;border:0;color:var(--text-faint);cursor:pointer;
+  font-family:var(--face-mono);font-size:var(--text-xs);letter-spacing:var(--tracking-label);text-transform:uppercase;padding:var(--space-2) var(--space-3);line-height:var(--leading-tight)}
+.mw-seg button+button{border-left:var(--rule-width) solid var(--input)}
+.mw-seg button.on{background:var(--surface-raised);color:var(--text-ink)}
+.mw-seg button:focus-visible{outline:var(--focus-ring-width) solid var(--accent);outline-offset:-2px}
+.mw-sw{appearance:none;position:relative;width:34px;height:20px;flex:none;padding:0;border-radius:var(--shape-pill);cursor:pointer;
+  border:var(--rule-width) solid var(--input);background:transparent;transition:background var(--motion-fast)}
+.mw-sw i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:var(--shape-circle);background:var(--text-faint);transition:transform var(--motion-fast),background var(--motion-fast)}
+.mw-sw[aria-checked="true"]{background:var(--accent);border-color:var(--accent)}
+.mw-sw[aria-checked="true"] i{transform:translateX(14px);background:var(--surface-paper)}
+.mw-sw:disabled{cursor:not-allowed;border-style:dashed}
+.mw-sw:focus-visible{outline:var(--focus-ring-width) solid var(--accent);outline-offset:var(--focus-ring-offset)}
+.mw-ollama{display:inline-flex;align-items:center;gap:var(--space-2)}
+/* sidebar footer: GitHub and its stars on the left, theme on the right */
+.r-bottom .r-gh-mark{gap:var(--space-2)}
+.r-bottom .r-stars{color:var(--text-faint)}
+.r-bottom #theme-toggle{margin-left:auto}
