@@ -105,6 +105,43 @@ function syncModelChip(){
   if (!el || !D || !D.settings) return;
   const st = D.settings;
   el.innerHTML = `<span class="mc-dot"></span><span class="mc-name">${esc(st.model || st.provider || "model")}</span><span class="mc-caret">&#9662;</span>`;
+  syncThinkSwitch();
+}
+// --- the Thinking switch beside the chip, for a local model only. Off by
+// default: a model that thinks first (qwen3) is slow on a laptop. A model that
+// cannot stop thinking shows it on and locked; one that never thinks, off and
+// locked. What a model can do is asked of Ollama once per model.
+const thinkCaps = {};   // model -> {can, locked}, or a pending Promise
+function syncThinkSwitch(){
+  const wrap = document.getElementById("thinksw"), b = document.getElementById("thinksw-b");
+  const st = (D && D.settings) || {};
+  if (!wrap || !b) return;
+  const local = st.provider === "local" && !!st.model;
+  wrap.hidden = !local;
+  if (!local) return;
+  const caps = thinkCaps[st.model];
+  if (!caps){
+    thinkCaps[st.model] = fetch("/api/weights/read?" + new URLSearchParams({what: "thinking", name: st.model}))
+      .then(r => r.ok ? r.json() : null).catch(() => null)
+      .then(c => { thinkCaps[st.model] = c || {can: true, locked: false}; syncThinkSwitch(); });
+  }
+  const known = caps && typeof caps.then !== "function" ? caps : null;
+  const on = known && known.locked ? true : known && !known.can ? false : !!st.local_thinking;
+  b.setAttribute("aria-checked", String(on));
+  b.disabled = !known || known.locked || !known.can;
+  wrap.title = !known ? "Checking whether this model can think"
+    : known.locked ? "This model always thinks before it answers"
+    : !known.can ? "This model does not think before it answers"
+    : on ? "The model thinks before it answers: slower" : "The model answers straight away: faster";
+}
+async function toggleLocalThinking(){
+  if (!D || !D.settings) return;
+  const on = !D.settings.local_thinking;
+  D.settings.local_thinking = on;          // show it at once
+  syncThinkSwitch();
+  const r = await postJSON("/api/settings", {local_thinking: on ? "1" : ""}).catch(() => null);
+  if (!r || r.error || r.local_thinking !== on) D.settings.local_thinking = !on;   // not saved: put it back
+  syncThinkSwitch();
 }
 function closeModelMenu(){ closeMenu(); }
 
