@@ -70,7 +70,7 @@ const toolRow = x => {
 // loadThreadInto: switch, history, the "__all__" timeline, the embedded chat).
 const stripToolNote = t => (t || "").replace(/\s*\[tools used: [\s\S]*$/, "").trim();
 function histItem(m){
-  if (m.role === "user") return {role:"user", text:m.content};
+  if (m.role === "user") return {role:"user", text:m.content, source:m.source, session:m.session_id};
   const reply = stripToolNote(m.content);
   if (m.meta) return {role:"waku", reply, gate:m.meta.gate, slot:m.meta.slot,
                       graph:m.meta.graph, report:m.meta.report, used:m.meta.used,
@@ -437,6 +437,19 @@ const historicalCard = m => uiCard(`
   ${msgCopy(m.reply)}
   <div class="r">${renderMarkdown(m.reply)}</div>`, {cls: "reply"});
 
+// A person's message, as they wrote it. A message that came in from Slack
+// carries the harness's own notes in square brackets (how to answer in a chat,
+// what not to quote in a shared place) and Slack's raw mention code; neither
+// is what the person typed, so the bubble shows a "Slack" mark and the words.
+function userBubble(m){
+  const raw = m.text || "";
+  // The harness's own notes are whole paragraphs in square brackets after the
+  // person's words. They go whether or not Slack is known to be the source.
+  const said = raw.replace(/\n\s*\n\[[^\[\]]{40,}\]/g, "").replace(/<@[UW][A-Z0-9]+>\s*/g, "").trim();
+  const src = m.source === "slack" || /^slack:/.test(m.session || "") || /<@[UW][A-Z0-9]+>/.test(raw) ? "Slack"
+    : m.source === "telegram" || /^telegram:/.test(m.session || "") ? "Telegram" : "";
+  return `<div class="bubble">${src ? `<span class="bubble-src">${src}</span>` : ""}${esc(said || raw)}</div>`;
+}
 function renderChatLog(){
   if (!CHAT.length)
     return `<div class="empty" style="padding:calc(var(--spacing) * 1.5) calc(var(--spacing) * 0.5)">${
@@ -444,7 +457,7 @@ function renderChatLog(){
       ? "Message Waku here. Every tool call and reply shows as it runs."
       : "Message Waku here from any tab. Open Overview to watch it flow through the harness, or the Gateway tab to see every channel's messages together."}</div>`;
   return CHAT.map(m => m.role==="user"
-      ? `<div class="bubble">${esc(m.text)}</div>`
+      ? userBubble(m)
       : m.pending ? streamingCard(m)
       : m.historical ? historicalCard(m)
       : chatTurnCard(m)).join("");
