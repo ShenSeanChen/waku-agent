@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -168,10 +169,11 @@ def _slack_envelope(event_id="Ev900", team="T1", channel="C1", ts="1700000000.00
     return {"team_id": team, "event_id": event_id, "type": "event_callback", "event": body}
 
 
-def _slack_record(inbox, envelope, team_id="T1", channels=("C1",)):
+def _slack_record(inbox, envelope, team_id="T1", channels=("C1",), bot_user_id="UBOT"):
     from waku.alwayson.sources import slack
 
-    return slack.record(inbox, envelope, team_id=team_id, channels=set(channels))
+    return slack.record(inbox, envelope, team_id=team_id, channels=set(channels),
+                        bot_user_id=bot_user_id)
 
 
 def test_slack_mention_becomes_one_event_in_its_threads_session(inbox):
@@ -218,6 +220,159 @@ def test_slack_with_no_allowed_channel_takes_nothing(inbox):
     """The allowlist is a closed set: an empty one allows no channel."""
     assert _slack_record(inbox, _slack_envelope(), channels=()) is False
     assert _rows(inbox) == []
+
+
+# A follow-up: a reply in a thread the agent already answered in, with no new
+# mention. Slack sends it as a `message` event (message.channels,
+# message.groups).
+
+THREAD = "1700000000.000100"
+
+
+def _slack_reply(event_id="Ev901", ts="1700000050.000200", thread_ts=THREAD,
+                 text="and issue 13?", **event):
+    return _slack_envelope(event_id=event_id, ts=ts, thread_ts=thread_ts, text=text,
+                           type="message", channel_type="channel", **event)
+
+
+def test_slack_reply_in_a_thread_the_agent_answered_in_joins_that_session(inbox):
+    """The owner's complaint: he replied under the bot's answer without a new
+    mention and nothing happened. The reply is stored like a mention: the
+    thread's session, and the thread as the reply address."""
+    assert _slack_record(inbox, _slack_envelope(event_id="Ev900", ts=THREAD)) is True
+    assert _slack_record(inbox, _slack_reply()) is True
+
+    mention, reply = _rows(inbox)
+    assert reply == (
+        "slack", "Ev901", f"slack:C1:{THREAD}",
+        {"text": "and issue 13?", "sender": {"id": "UANA"},
+         "reply_to": {"channel": "C1", "thread_ts": THREAD}},
+        "pending",
+    )
+    assert reply[2] == mention[2] and reply[3]["reply_to"] == mention[3]["reply_to"]
+    assert set(reply[3]) == set(mention[3]), "the worker cannot tell it from a mention"
+
+    # A redelivery is still one row, and so is a second follow-up's own row.
+    assert _slack_record(inbox, _slack_reply()) is False
+    assert _slack_record(inbox, _slack_reply(event_id="Ev902", ts="1700000060.000300",
+                                             subtype="file_share")) is True
+    assert len(_rows(inbox)) == 3
+
+
+def test_slack_reply_in_a_thread_the_agent_never_joined_is_ignored(inbox):
+    """Nobody mentioned the bot in this thread, so it is not its conversation.
+    A mention in another thread, or in the same thread of another channel,
+    does not open this one."""
+    assert _slack_record(inbox, _slack_reply()) is False
+    assert _rows(inbox) == []
+
+    _slack_record(inbox, _slack_envelope(event_id="Ev900", ts="1699990000.000001"))
+    _slack_record(inbox, _slack_envelope(event_id="Ev899", ts=THREAD, channel="C2"),
+                  channels=("C1", "C2"))
+    assert _slack_record(inbox, _slack_reply()) is False
+    assert len(_rows(inbox)) == 2
+
+
+def test_slack_top_level_message_without_a_mention_is_ignored(inbox):
+    """The agent must not start answering every message in a channel, not
+    even in a channel where it has answered a thread."""
+    _slack_record(inbox, _slack_envelope(event_id="Ev900", ts=THREAD))
+
+    assert _slack_record(inbox, _slack_reply(thread_ts=None)) is False
+    # The first message of a thread names itself as the thread.
+    assert _slack_record(inbox, _slack_reply(ts=THREAD, thread_ts=THREAD)) is False
+    assert len(_rows(inbox)) == 1
+
+
+@pytest.mark.parametrize("event, why", [
+    ({"user": "UBOT"}, "the bot's own answer in the thread"),
+    ({"bot_id": "B1", "user": "UBOT"}, "the bot's own answer, as Slack marks it"),
+    ({"bot_id": "B2", "user": "UOTHER"}, "another bot"),
+    ({"subtype": "bot_message"}, "a bot message"),
+    ({"subtype": "message_changed"}, "an edit, not a new message"),
+    ({"subtype": "message_deleted"}, "a deletion"),
+    ({"user": ""}, "nobody wrote it"),
+    ({"channel": "C2"}, "the channel is not in SLACK_ALLOWED_CHANNELS"),
+    ({"team": "T2"}, "the event is from another workspace"),
+    ({"user_team": "T2"}, "the sender belongs to another workspace"),
+])
+def test_slack_thread_message_that_is_not_a_persons_reply_is_ignored(inbox, event, why):
+    """The agent's own answer comes back as a `message` event. Taking it
+    would make the agent answer itself for ever."""
+    _slack_record(inbox, _slack_envelope(event_id="Ev900", ts=THREAD))
+
+    assert _slack_record(inbox, _slack_reply(**event)) is False, why
+    assert len(_rows(inbox)) == 1
+
+
+def test_slack_message_that_mentions_the_bot_is_not_stored_twice(inbox):
+    """Slack sends a mention in a thread twice: as `app_mention` and as
+    `message`, with two event ids. Whichever comes first, one row is kept."""
+    _slack_record(inbox, _slack_envelope(event_id="Ev900", ts=THREAD))
+    text = "<@UBOT> one more thing"
+    as_message = _slack_reply(event_id="Ev910", text=text)
+    as_mention = _slack_envelope(event_id="Ev911", ts="1700000050.000200", thread_ts=THREAD,
+                                 text=text)
+
+    assert _slack_record(inbox, as_message) is False
+    assert _slack_record(inbox, as_mention) is True
+    assert _slack_record(inbox, as_message) is False
+    assert [row[1] for row in _rows(inbox)] == ["Ev900", "Ev911"]
+
+
+def test_slack_follow_ups_need_the_bots_own_user_id(inbox):
+    """Without it the bot's own messages and its mentions cannot be told
+    apart from a person's reply, so no follow-up is taken. Mentions still are."""
+    assert _slack_record(inbox, _slack_envelope(event_id="Ev900", ts=THREAD),
+                         bot_user_id="") is True
+    assert _slack_record(inbox, _slack_reply(), bot_user_id="") is False
+
+
+def test_slack_click_on_a_request_does_not_open_its_thread_to_follow_ups(inbox):
+    """An Approve click is stored under the request's thread. A reply under
+    that request is not a conversation with the agent."""
+    from waku.alwayson.sources import slack
+
+    assert slack.record_click(inbox, {
+        "type": "block_actions", "team": {"id": "T1"}, "user": {"id": "UANA"},
+        "channel": {"id": "C1"}, "message": {"ts": THREAD},
+        "actions": [{"action_id": slack.APPROVE_ACTION, "value": "0123abcd",
+                     "action_ts": "1700000001.000000"}]}, team_id="T1", channels={"C1"}) is None
+    assert _slack_record(inbox, _slack_reply()) is False
+
+
+def test_slack_listener_marks_a_follow_up_as_seen(monkeypatch, inbox):
+    """The eyes mark goes on a stored follow-up as on a mention, and on
+    nothing that was dropped."""
+    from waku.alwayson.sources import slack
+
+    clients = _fake_slack_sdk(monkeypatch, [])
+    monkeypatch.setenv("SLACK_APP_TOKEN", "xapp-fake")
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-fake")
+    monkeypatch.setenv("SLACK_ALLOWED_CHANNELS", "C1")
+    marked = []
+    monkeypatch.setattr(slack, "_mark_seen", lambda web, payload, log: marked.append(
+        (payload["event"]["type"], payload["event"]["ts"])))
+
+    handle = slack.start(inbox, log=lambda line: None)
+    client = clients[0]
+    listener = client.socket_mode_request_listeners[0]
+
+    def deliver(envelope):
+        listener(client, SimpleNamespace(type="events_api", envelope_id="env",
+                                         payload=envelope))
+        for thread in threading.enumerate():
+            if thread.name == "slack-seen":
+                thread.join(timeout=5)
+
+    deliver(_slack_reply(event_id="Ev898"))              # no mention yet: dropped
+    deliver(_slack_envelope(event_id="Ev900", ts=THREAD))
+    deliver(_slack_reply())
+    deliver(_slack_reply(event_id="Ev903", ts="1700000070.000400", user="UBOT"))
+    handle.stop()
+
+    assert marked == [("app_mention", THREAD), ("message", "1700000050.000200")]
+    assert [row[1] for row in _rows(inbox)] == ["Ev900", "Ev901"]
 
 
 def test_slack_allowed_channels_come_from_the_environment(monkeypatch):
@@ -961,15 +1116,20 @@ def _yaml(text: str):
     return parsed
 
 
-def test_manifest_parses_and_names_the_two_scopes_and_the_one_event():
-    """Spec 025, acceptance 7."""
+def test_manifest_parses_and_names_its_scopes_and_events():
+    """Spec 025, acceptance 7: the two required scopes and the one required
+    event come first. After them come the optional ones: the eyes mark, and
+    replies in a thread of a public or a private channel."""
     from waku.alwayson.sources import slack
 
     manifest = _yaml(slack.MANIFEST.read_text(encoding="utf-8"))
 
-    assert manifest["oauth_config"]["scopes"]["bot"] == ["app_mentions:read", "chat:write"]
+    assert manifest["oauth_config"]["scopes"]["bot"] == [
+        "app_mentions:read", "chat:write",
+        "reactions:write", "channels:history", "groups:history"]
     assert manifest["oauth_config"]["scopes"].keys() == {"bot"}, "no user scope is asked for"
-    assert manifest["settings"]["event_subscriptions"]["bot_events"] == ["app_mention"]
+    assert manifest["settings"]["event_subscriptions"]["bot_events"] == [
+        "app_mention", "message.channels", "message.groups"]
     assert manifest["settings"]["event_subscriptions"].keys() == {"bot_events"}
     assert manifest["settings"]["socket_mode_enabled"] is True
     assert manifest["features"]["bot_user"]["display_name"].strip()
@@ -983,8 +1143,13 @@ def test_manifest_asks_for_what_the_slack_source_and_sender_use():
 
     manifest = _yaml(slack.MANIFEST.read_text(encoding="utf-8"))
 
-    assert set(manifest["oauth_config"]["scopes"]["bot"]) == set(slack.BOT_SCOPES)
-    assert manifest["settings"]["event_subscriptions"]["bot_events"] == [slack.BOT_EVENT]
+    granted = manifest["oauth_config"]["scopes"]["bot"]
+    assert tuple(granted) == slack.MANIFEST_SCOPES
+    assert set(slack.BOT_SCOPES) <= set(granted), "what `waku connections` requires"
+    assert set(granted) - set(slack.BOT_SCOPES) == set(slack.OPTIONAL_SCOPES)
+    assert tuple(manifest["settings"]["event_subscriptions"]["bot_events"]) == slack.MANIFEST_EVENTS
+    assert slack.BOT_SCOPES == ("app_mentions:read", "chat:write"), (
+        "an app made from the first manifest must still pass the check")
 
 
 def test_manifest_ships_inside_the_package_and_holds_no_token():
@@ -1007,7 +1172,7 @@ def test_manifest_turns_interactivity_on_for_the_review_buttons():
 
     manifest = _yaml(slack.MANIFEST.read_text(encoding="utf-8"))
     assert manifest["settings"]["interactivity"] == {"is_enabled": True}
-    assert set(manifest["oauth_config"]["scopes"]["bot"]) == set(slack.BOT_SCOPES)
+    assert set(manifest["oauth_config"]["scopes"]["bot"]) == set(slack.MANIFEST_SCOPES)
 
 def test_manifest_reader_refuses_a_file_that_is_not_the_shape_it_reads():
     import pytest as _pytest

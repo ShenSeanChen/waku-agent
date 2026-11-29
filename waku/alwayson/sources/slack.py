@@ -1,11 +1,15 @@
-"""Slack as an event source (spec 023): an @mention becomes one row in `events`.
+"""Slack as an event source (spec 023): an @mention becomes one row in `events`,
+and so does a later reply in a thread the agent already answered in.
 
 Setup:
   1. Create a Slack app from the manifest beside this file,
      slack-app-manifest.yaml (spec 025): Socket Mode on, the `app_mentions:read`
      and `chat:write` scopes (to hear a mention and to reply) and the
-     `app_mention` event. Socket Mode means this machine calls Slack, so a
-     laptop needs no public address.
+     `app_mention` event. Three more scopes are optional: `reactions:write`
+     for the eyes mark, and `channels:history` and `groups:history` with the
+     events `message.channels` and `message.groups` for follow-ups in a
+     thread. Socket Mode means this machine calls Slack, so a laptop needs no
+     public address.
   2. pip install 'waku-agent[slack]'
   3. In .env: SLACK_APP_TOKEN (starts xapp-), SLACK_BOT_TOKEN (starts xoxb-)
      and SLACK_ALLOWED_CHANNELS, a comma-separated list of channel ids.
@@ -16,6 +20,14 @@ Setup:
 Who is heard: an `app_mention`, written by a person, in the workspace the bot
 token belongs to, in a channel on the allowlist. Everything else is dropped.
 The allowlist is a closed set, so an empty SLACK_ALLOWED_CHANNELS hears nobody.
+
+A follow-up is heard too: a person's reply inside a thread, with no new
+mention, when that thread already holds a mention this agent stored. It gets
+the thread's session and reply address, so the worker answers in the thread
+with the earlier turns. A message at the top of a channel with no mention is
+never taken, so the agent does not answer a whole channel. An app that keeps
+only the two required scopes is sent no `message` events: mentions are
+answered as before, and follow-ups simply do not arrive.
 
 A click on Approve or Reject (spec 035) in an allowed channel of the same
 workspace becomes the same "yes <code>" or "no <code>" a person types in
@@ -51,10 +63,30 @@ from waku.alwayson.sources import MissingExtra
 # The app manifest a person creates their Slack app from. It ships in the
 # package, so an install from PyPI has it too.
 MANIFEST = Path(__file__).with_name("slack-app-manifest.yaml")
-# What the bot token must be allowed to do, and the one event the app is
-# sent. The manifest grants exactly these, and `waku connections` checks them.
+# What the bot token must be allowed to do, and the one event the app must
+# be sent. `waku connections` fails without these scopes.
 BOT_SCOPES = ("app_mentions:read", "chat:write")
 BOT_EVENT = "app_mention"
+# What makes the agent nicer and is never required: an app that lacks them
+# still answers mentions. Each scope maps to what a person misses without it,
+# and `waku connections` says so on its line.
+OPTIONAL_SCOPES = {
+    "reactions:write": "the eyes mark on a message it heard",
+    "channels:history": "follow-ups in a thread of a public channel",
+    "groups:history": "follow-ups in a thread of a private channel",
+}
+# The events that carry a reply in a thread: message.channels for public
+# channels (needs channels:history), message.groups for private ones (needs
+# groups:history). Both arrive as an event of type "message".
+THREAD_EVENTS = ("message.channels", "message.groups")
+MESSAGE_EVENT = "message"
+# The manifest grants exactly these, in this order.
+MANIFEST_SCOPES = BOT_SCOPES + tuple(OPTIONAL_SCOPES)
+MANIFEST_EVENTS = (BOT_EVENT, *THREAD_EVENTS)
+# A `message` event with a subtype is not a person writing something new
+# (bot_message, message_changed, message_deleted, channel_join and so on),
+# except these two: a reply with a file, and a reply also sent to the channel.
+PERSON_SUBTYPES = ("file_share", "thread_broadcast")
 # What the app-level token (xapp-) needs to open a Socket Mode connection.
 APP_SCOPE = "connections:write"
 # A button says yes or no, and its value is the request's 8-character code.
@@ -74,13 +106,63 @@ def allowed_channels() -> set[str]:
     return {c.strip() for c in os.getenv("SLACK_ALLOWED_CHANNELS", "").split(",") if c.strip()}
 
 
-def record(inbox: Inbox, envelope: dict, *, team_id: str, channels: set[str]) -> bool:
+_threads = threading.local()
+
+
+def _in_known_thread(inbox: Inbox, session_id: str) -> bool:
+    """Whether this agent already took part in the thread: the inbox holds an
+    earlier Slack message of that session, which only a mention can have
+    started. It reads state.db, never Slack, so it needs no scope. A click on
+    Approve or Reject does not count: a request's buttons are not a
+    conversation. One connection per thread, as in Inbox."""
+    conns = getattr(_threads, "conns", None)
+    if conns is None:
+        conns = _threads.conns = {}
+    conn = conns.get(inbox.home)
+    if conn is None:
+        from waku.db import connect
+
+        conn = conns[inbox.home] = connect(inbox.home)
+    return conn.execute(
+        "SELECT 1 FROM events WHERE source = 'slack' AND session_id = ? "
+        "AND json_extract(payload, '$.clicked') IS NULL LIMIT 1", (session_id,)).fetchone() is not None
+
+
+def _is_follow_up(inbox: Inbox, event: dict, *, bot_user_id: str) -> bool:
+    """Whether a `message` event is a person's reply in a thread this agent
+    is already part of."""
+    channel, ts, thread = event.get("channel") or "", event.get("ts") or "", event.get("thread_ts")
+    # A reply inside a thread names the thread's first message. A message at
+    # the top of a channel does not, and the first message of a thread names
+    # itself: neither is a follow-up.
+    if not thread or thread == ts:
+        return False
+    if event.get("subtype") and event["subtype"] not in PERSON_SUBTYPES:
+        return False
+    # Without the bot's own user id nothing below can be checked, so nothing
+    # is taken.
+    if not bot_user_id or not event.get("user") or event.get("user") == bot_user_id:
+        return False
+    # Slack sends a message that mentions the bot twice: once as `app_mention`
+    # and once as `message`, each with its own event_id, so the event_id
+    # cannot tell they are one message. The mention is the one that is
+    # stored, and this copy is skipped, or the agent would answer twice.
+    if f"<@{bot_user_id}" in (event.get("text") or ""):
+        return False
+    return _in_known_thread(inbox, f"slack:{channel}:{thread}")
+
+
+def record(inbox: Inbox, envelope: dict, *, team_id: str, channels: set[str],
+           bot_user_id: str = "") -> bool:
     """Write one Events API envelope into the inbox when it is a mention this
-    agent was asked to hear. True when a row was written."""
+    agent was asked to hear, or a follow-up in a thread it already answered
+    in. True when a row was written. Both are stored the same way, so the
+    worker cannot tell them apart."""
     event = envelope.get("event") or {}
     event_id = envelope.get("event_id") or ""
     channel, ts = event.get("channel") or "", event.get("ts") or ""
-    if event.get("type") != BOT_EVENT or not event_id or not ts:
+    kind = event.get("type")
+    if kind not in (BOT_EVENT, MESSAGE_EVENT) or not event_id or not ts:
         return False
     if event.get("bot_id"):
         return False
@@ -89,6 +171,8 @@ def record(inbox: Inbox, envelope: dict, *, team_id: str, channels: set[str]) ->
     if envelope.get("team_id") != team_id or event.get("user_team", team_id) != team_id:
         return False
     if channel not in channels:
+        return False
+    if kind == MESSAGE_EVENT and not _is_follow_up(inbox, event, bot_user_id=bot_user_id):
         return False
     thread = event.get("thread_ts") or ts
     return inbox.add(
@@ -203,6 +287,28 @@ class Handle:
         self.client.close()
 
 
+_told_no_reactions = False
+
+
+def _mark_seen(web, payload: dict, log: Callable[[str], None]) -> None:
+    """Put an eyes reaction on a mention or a follow-up that was just stored,
+    so the person sees it was heard before the answer is ready. It needs the optional bot
+    scope `reactions:write`; without it nothing is marked, and that is said
+    once in the log. A failure here never stops the answer."""
+    global _told_no_reactions
+    event = payload.get("event") or {}
+    channel, ts = event.get("channel"), event.get("ts")
+    if not channel or not ts:
+        return
+    try:
+        web.reactions_add(channel=channel, timestamp=ts, name="eyes")
+    except Exception as exc:  # noqa: BLE001 - a courtesy mark, never a reason to fail
+        if not _told_no_reactions:
+            _told_no_reactions = True
+            log("(slack) could not add the eyes reaction to a message. Add the bot scope "
+                f"reactions:write to the Slack app and reinstall it to get one. ({type(exc).__name__})")
+
+
 def start(inbox: Inbox, log: Callable[[str], None] = print) -> Handle | None:
     """Connect over Socket Mode, or return None when Slack is not configured.
     Raises MissingExtra when the tokens are set and the extra is not installed."""
@@ -218,14 +324,21 @@ def start(inbox: Inbox, log: Callable[[str], None] = print) -> Handle | None:
 
     channels = allowed_channels()
     web = WebClient(token=bot_token)
-    team_id = web.auth_test()["team_id"]   # the one workspace this agent hears
+    who = web.auth_test()
+    team_id = who["team_id"]   # the one workspace this agent hears
+    # The bot's own user id: what a mention of it looks like in a message's
+    # text, and how its own replies are told from a person's.
+    bot_user_id = who.get("user_id") or ""
     client = SocketModeClient(app_token=app_token, web_client=web)
 
     def listener(client, request) -> None:
         # Store, then acknowledge. Slack resends what was not acknowledged, and
         # the event_id, or the click's own id, makes that second delivery a no-op.
         if request.type == "events_api":
-            record(inbox, request.payload, team_id=team_id, channels=channels)
+            if record(inbox, request.payload, team_id=team_id, channels=channels,
+                      bot_user_id=bot_user_id):
+                threading.Thread(target=_mark_seen, args=(web, request.payload, log),
+                                 name="slack-seen", daemon=True).start()
         elif request.type == "interactive":
             refused = record_click(inbox, request.payload, team_id=team_id, channels=channels)
             if refused:

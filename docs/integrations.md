@@ -65,7 +65,7 @@ It listens to whichever of these three you configure in `.env`:
 | Source | Set | What is heard |
 |---|---|---|
 | Telegram | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USER` | every message from an allowed user |
-| Slack | `SLACK_APP_TOKEN`, `SLACK_BOT_TOKEN`, `SLACK_ALLOWED_CHANNELS`, and `pip install 'waku-agent[slack]'`. The Slack card on the dashboard's Connections page sets the same three values. The app comes from a manifest: see "Slack from a manifest" below | an @mention in an allowed channel of your workspace |
+| Slack | `SLACK_APP_TOKEN`, `SLACK_BOT_TOKEN`, `SLACK_ALLOWED_CHANNELS`, and `pip install 'waku-agent[slack]'`. The Slack card on the dashboard's Connections page sets the same three values. The app comes from a manifest: see "Slack from a manifest" below | an @mention in an allowed channel of your workspace, and a later reply in a thread the agent already answered in |
 | GitHub | `WAKU_GITHUB_REPOS`, and `gh auth login` once | an open issue with the label `waku`; with `WAKU_GITHUB_LOGIN`, a comment that mentions that login, from an owner, member or collaborator; every pull request opened or marked ready, recorded quietly for the PR desk (below) |
 
 Slack uses Socket Mode and GitHub is polled through the `gh` CLI every 60
@@ -109,8 +109,33 @@ request for changes, and only after a click on Approve. Waku never merges.
 
 You create your own Slack app once, from
 [`waku/alwayson/sources/slack-app-manifest.yaml`](../waku/alwayson/sources/slack-app-manifest.yaml).
-The manifest turns Socket Mode and interactivity on, and asks for two bot
-scopes, `app_mentions:read` and `chat:write`, and one event, `app_mention`.
+The manifest turns Socket Mode and interactivity on. Two bot scopes and one
+event are required: `app_mentions:read` to hear a mention, `chat:write` to
+answer in the thread, and the event `app_mention`. Three more scopes are
+optional, and the manifest asks for them:
+
+| Optional scope | With the event | What it gives |
+|---|---|---|
+| `reactions:write` | none | an eyes mark on a message the agent heard, before the answer is ready |
+| `channels:history` | `message.channels` | a reply in a thread of a public channel is heard without a new mention |
+| `groups:history` | `message.groups` | the same in a private channel |
+
+After the agent has answered a mention, a person's later reply in that thread
+is a follow-up: it joins the same conversation and the answer goes to the
+same thread. The agent decides this from its own inbox (an earlier mention it
+stored for that thread), not by reading Slack. A message at the top of a
+channel that does not mention the bot is never answered. With a history
+scope Slack sends the app every message of a channel the bot is in, and the
+agent drops all of them except those follow-ups, in the channels on
+`SLACK_ALLOWED_CHANNELS`.
+
+An app that keeps only the two required scopes still answers mentions. It
+gets no eyes mark and no follow-ups. To add them to an app you already have:
+on "OAuth & Permissions" add the three bot token scopes, on "Event
+Subscriptions" add the bot events `message.channels` and `message.groups`
+and save, reinstall the app to your workspace when Slack asks, and start
+`waku serve` again. The bot token stays the same.
+
 Interactivity carries the PR desk's Approve and Reject buttons over the same
 Socket Mode connection, so it needs no request URL and no other scope. After
 a click, the bot edits the request so its buttons become one line, such as
@@ -131,7 +156,10 @@ messages.
 
 `waku connections` then checks both tokens with Slack and prints one line. A
 token Slack refuses is named, and so is a scope that is missing: "the bot
-token is missing the scope chat:write". Each person who runs their own agent
+token is missing the scope chat:write". An optional scope that is missing is
+named on the connected line with what you go without, and it is not a
+failure. The check reads scopes only: it cannot see which events the app is
+subscribed to. Each person who runs their own agent
 creates their own app. One public Waku app that a team installs with a click
 needs a server Waku runs, and is not built here.
 
@@ -152,7 +180,9 @@ Which one you use depends on where your agent runs.
 | While your agent is not running | nothing hears a mention: `waku serve` has to be running | the mention is stored and starts your agent |
 
 **Your own app.** Create a Slack app with Socket Mode on, the bot scopes
-`app_mentions:read` and `chat:write`, and the bot event `app_mention`. Install
+`app_mentions:read` and `chat:write`, and the bot event `app_mention`. The
+optional scopes and events in "Slack from a manifest" add the eyes mark and
+follow-ups in a thread. Install
 it to your workspace, `pip install 'waku-agent[slack]'`, and set
 `SLACK_APP_TOKEN` (starts `xapp-`), `SLACK_BOT_TOKEN` (starts `xoxb-`) and
 `SLACK_ALLOWED_CHANNELS`, a comma-separated list of channel ids, in `.env`.

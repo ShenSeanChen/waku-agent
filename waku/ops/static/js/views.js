@@ -440,6 +440,22 @@ function focusConnection(id, scroll){
   if (scroll) el.scrollIntoView({block: card ? "center" : "start"});
 }
 
+// "No <name> app yet?": a prompt the person copies into their own coding agent,
+// which walks them through making the app the tokens come from. It shows for
+// any connection whose definition has a setup_prompt (waku/integrations.py);
+// today that is Slack. copyMsg (util.js) copies the button's data-text.
+function connectionSetupPrompt(item){
+  if (!item.setup_prompt) return "";
+  return `<div class="conn-setup-prompt">
+      <div class="conn-setup-prompt-head">
+        <div><strong>No ${esc(item.name)} app yet?</strong>
+          <div class="conn-field-help">Copy this prompt into your own coding agent, such as Claude Code or Codex. It walks you through making the app and tells you where each value goes. You paste the tokens here yourself, never into the agent.</div></div>
+        ${uiButton("Copy setup prompt", {level: "secondary", size: "sm", onclick: "copyMsg(this)", attrs: `data-text="${esc(item.setup_prompt)}"`})}
+      </div>
+      <details><summary>Read the prompt</summary><pre>${esc(item.setup_prompt)}</pre></details>
+    </div>`;
+}
+
 // The connection dialog. openDialog (ui.js) owns the <dialog>: Escape and a
 // click on the scrim close it natively, and onClose tidies up however it closed.
 function openConnectionModal(key){
@@ -467,6 +483,7 @@ function openConnectionModal(key){
         <span id="connection-modal-checked">${status.checked_at?`Last checked ${esc(status.checked_at)}`:""}</span>
       </div>
       ${setup}
+      ${connectionSetupPrompt(item)}
       <div class="connection-fields">${fields}</div>
       <div class="dialog-foot">
         <span class="connmodal-message" id="connection-msg-${esc(item.key)}" aria-live="polite"></span>
