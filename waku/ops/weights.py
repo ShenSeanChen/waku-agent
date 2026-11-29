@@ -462,6 +462,12 @@ def run_request(model: str, prompt: str, think: bool = False) -> dict:
             "logprobs": True, "top_logprobs": 5, "options": {"temperature": 0.6}}
 
 
+# Models the Models page offers to install with one press. Sizes are the
+# download sizes Ollama's library lists. Each is one GGUF file on every
+# system, so the LLM page can open it once it is here.
+INSTALLABLE = {"qwen3:8b": "5.2 GB", "deepseek-r1:8b": "5.2 GB", "llama3.2:3b": "2.0 GB"}
+
+
 # Models that write their thinking whatever they are asked: the switch is on
 # and cannot be turned off for them.
 ALWAYS_THINK = ("deepseek-r1",)
