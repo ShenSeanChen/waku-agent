@@ -396,6 +396,9 @@
      the row still fits at 360px (a phone) with the chip down to its dot. */
   @media (max-width:400px){ body.embed .sesshead .btn{padding-inline:var(--space-3)} }
   .modelchip:hover{border-color:var(--accent)}
+  /* the Thinking switch beside the chip, shown for a local model only */
+  .thinksw{display:inline-flex;align-items:center;gap:var(--space-2);flex:none;font-size:var(--text-xs);color:var(--text-muted)}
+  .thinksw[hidden]{display:none}
   .modelchip .mc-dot{width:6px;height:6px;border-radius:var(--shape-circle);background:var(--ok);flex-shrink:0}
   .modelchip .mc-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
                       font-family:var(--face-mono);font-size:var(--text-xs)}

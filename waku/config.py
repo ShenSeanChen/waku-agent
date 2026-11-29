@@ -304,6 +304,12 @@ class Settings:
     graph_workflows: bool = field(
         default_factory=lambda: os.getenv("WAKU_GRAPH_WORKFLOWS", "") in ("1", "true", "yes")
     )
+    # Let a local model (Ollama, LM Studio) think before it answers. Off by
+    # default: on a laptop the thinking is most of the wait. The chat's
+    # "Thinking" switch writes it; waku/loop/models.py reads it on every call.
+    local_thinking: bool = field(
+        default_factory=lambda: os.getenv("WAKU_LOCAL_THINKING", "") in ("1", "true", "yes")
+    )
 
     # --- Optional gateway
     telegram_token: str = field(default_factory=lambda: os.getenv("TELEGRAM_BOT_TOKEN", ""))
