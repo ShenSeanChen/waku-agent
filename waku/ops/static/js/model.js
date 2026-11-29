@@ -126,9 +126,13 @@ VIEWS.model = function(d, sub){
         <div class="mw-body"><div id="mw-chosen" class="mw-chosen none">&ndash;</div><div class="mw-chosen-p" id="mw-chosen-p">&nbsp;</div></div></div>
       <div class="mw-loop"><span>again, with one more token</span></div>
     </div>
-    <div class="lbl-mono mw-caps-l">what each of the five boxes does. The one working now is marked.</div>
-    <ol class="mw-caps" id="mw-caps"></ol>
-    <div class="mw-answer" id="mw-answer"></div>
+    <div class="mw-two">
+      <div class="mw-two-l">
+        <div class="lbl-mono mw-caps-l">what each of the five boxes does</div>
+        <ol class="mw-caps" id="mw-caps"></ol>
+      </div>
+      <div class="mw-answer" id="mw-answer"></div>
+    </div>
     <div class="mw-counters">
       <div><b id="mw-c-loops">0</b><span id="mw-c-loops-l">loops so far</span></div>
       <div><b id="mw-c-tps">&ndash;</b><span>tokens per second, measured</span></div>
@@ -746,6 +750,7 @@ async function mwStartRun(){
   mwEl("mw-prompt").blur();
   clearTimeout(mwTimer); mwTimer = null;
   const me = mwRun = mwNewRun(prompt); mwCursor = -1; mwRun.streaming = true;
+  mwLoadShowStart();
   if (mwMode === "pause") mwMode = mwLastPlay;
   mwAborter = new AbortController();
   mwRest(); mwSchedule();
@@ -770,9 +775,12 @@ async function mwStartRun(){
     if (e.name !== "AbortError") me.error = "Could not run: " + e.message;
   }
   me.streaming = false;
+  if (mwLoadShow) mwLoadShowEnd(false);
   if (mwRun === me){ if (mwMode === "live"){ mwCursor = me.tokens.length - 1; mwRest(); } else mwRender2(); mwSchedule(); }
 }
 function mwOnChunk(me, j){
+  if (mwLoadShow) mwLoadShowEnd(true);
+  if (j.done && j.load_duration && j.model) try { localStorage.setItem("mwLoadMs:" + j.model, String(Math.round(j.load_duration / 1e6))); } catch (_){}
   if (j.error){ me.error = String(j.error); return; }
   const at = performance.now();
   const lps = j.logprobs || [];
@@ -801,7 +809,9 @@ function mwRenderMem(){
   const total = mwMachine && mwMachine.memory_bytes;
   const m = mwPs ? (mwPs.models || []).find(x => x.name === mwModel.name || x.model === mwModel.name) : null;
   const parts = [];
+  const ld = mwLoadShow && !m ? mwLoadShowNow() : null;
   if (mwPsErr) parts.push("Ollama is not running");
+  else if (ld) parts.push("loading into memory: " + (ld.bytes / MW_GIB).toFixed(1) + " of " + (ld.target / MW_GIB).toFixed(1) + " GB");
   else if (!m) parts.push("not in memory: a run loads it, which takes a few seconds");
   else {
     parts.push("in memory: " + (m.size / MW_GIB).toFixed(1) + (total ? " of " + (total / MW_GIB).toFixed(0) : "") + " GB");
@@ -816,7 +826,11 @@ function mwRenderMem(){
   el.innerHTML = `<b>${esc(mwModel.name)}</b>` + parts.map(t => `<span>${esc(t)}</span>`).join("");
   // the bar is this computer's memory, one segment per sixteenth; the amber part is the model
   const bar = mwEl("mw-membar");
-  if (bar) bar.firstElementChild.style.width = m && total ? Math.min(100, 100 * m.size / total).toFixed(2) + "%" : "0";
+  if (bar){
+    bar.classList.toggle("loading", !!ld);
+    bar.firstElementChild.style.width = ld && total ? Math.min(100, 100 * ld.bytes / total).toFixed(2) + "%"
+      : m && total ? Math.min(100, 100 * m.size / total).toFixed(2) + "%" : "0";
+  }
   if (mwEl("mw-memtotal")) mwEl("mw-memtotal").textContent = total ? (total / MW_GIB).toFixed(0) + " GB" : "";
 }
 async function mwPollPs(background){
@@ -890,4 +904,29 @@ function mwPickSpeed(m){
   if (mwRun.streaming || (mwCursor < end && mwMode !== "pause")) return mwSetMode(m);
   mwLastPlay = m; if (mwMode !== "pause" || mwCursor >= end) mwMode = m;
   clearTimeout(mwTimer); mwTimer = null; mwRest();
+}
+
+// Loading show. A run on a model that is not in memory first reads the whole
+// file into memory; Ollama reports no progress for that, so the bar fills on
+// an estimate (the last measured load time for this model, else about a
+// second per gigabyte) and stops short until the first token proves it is in.
+let mwLoadShow = null, mwLoadRaf = 0;
+function mwLoadShowStart(){
+  const inMem = mwPs && (mwPs.models || []).some(x => x.name === mwModel.name || x.model === mwModel.name);
+  if (inMem || !mwModel || !mwModel.totals) return;
+  const target = mwModel.totals.file_size;
+  let est = 0; try { est = parseInt(localStorage.getItem("mwLoadMs:" + mwModel.name) || "0", 10) || 0; } catch (_){}
+  mwLoadShow = {start: performance.now(), target, est: Math.max(1500, est || target / 1e9 * 1000)};
+  const tick = () => { if (!mwLoadShow) return; mwRenderMem(); mwLoadRaf = requestAnimationFrame(tick); };
+  tick();
+}
+function mwLoadShowNow(){
+  const t = (performance.now() - mwLoadShow.start) / mwLoadShow.est;
+  // straight to 90% over the estimate, then creeping, never reaching the end by itself
+  const f = t < 1 ? 0.9 * t : 0.9 + 0.09 * (1 - Math.exp(-(t - 1)));
+  return {bytes: mwLoadShow.target * f, target: mwLoadShow.target};
+}
+function mwLoadShowEnd(loaded){
+  mwLoadShow = null; cancelAnimationFrame(mwLoadRaf);
+  if (loaded) mwPollPs(); else mwRenderMem();
 }

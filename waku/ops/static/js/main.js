@@ -238,7 +238,7 @@ function wireResizer(id, cssVar, key, fromRight, min, max){
 function loadGithubStars(){
   const stars = document.getElementById("gh-stars");
   if (!stars) return;
-  const show = n => { stars.textContent = "\u2605 " + (n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : n); };
+  const show = n => { stars.textContent = n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : String(n); stars.hidden = false; };
   let c = null; try { c = JSON.parse(localStorage.getItem("ghStars") || "null"); } catch (_){}
   if (c && typeof c.n === "number") show(c.n);
   if (c && Date.now() - c.t <= 6 * 3600 * 1000) return;

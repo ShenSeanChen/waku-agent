@@ -1394,3 +1394,50 @@ main h3{font-family:var(--face-mono);font-size:var(--text-xs);color:var(--text-f
 .mw-grid thead td.mw-gap{width:28px}
 /* the Models page's row of models one press installs */
 .mw-install{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin:var(--space-3) 0 0}
+/* Model race: the cards are one strip that scrolls sideways, so a race of
+   seventeen models is one row and the scoreboard stays where it was. cmp-strip
+   is only on the model race's grid; the graph page's .cmp-grid still wraps. */
+.cmp-grid.cmp-strip{display:flex;flex-wrap:nowrap;align-items:flex-start;overflow-x:auto;overscroll-behavior-x:contain;
+  scroll-snap-type:x proximity;margin-top:var(--space-2);padding-bottom:var(--space-2)}
+.cmp-strip > .cmp-col{flex:0 0 360px;width:360px;max-width:86vw;max-height:480px;margin-bottom:0;
+  display:flex;flex-direction:column;scroll-snap-align:center}
+.cmp-strip > .cmp-col .card-body{flex:1 1 auto;min-height:0;overflow-y:auto}
+/* An open reply scrolls inside its card and gives way before the card grows. */
+.cmp-strip .cmp-reply{min-height:80px}
+.cmp-strip > .cmp-col.sel{border-color:var(--accent);outline:var(--focus-ring-width) solid var(--accent);
+  outline-offset:calc(var(--focus-ring-width) * -1)}
+/* One chip per model above the strip; the pressed one is the selected card. */
+.cmp-chips{display:flex;flex-wrap:wrap;gap:var(--spacing);margin-top:var(--space-2)}
+.cmp-chip{text-transform:none;letter-spacing:0;gap:var(--spacing);padding:var(--spacing) var(--space-2)}
+.cmp-chip.on{background:var(--surface-raised);color:var(--text-ink);border-color:var(--accent)}
+.cmp-chip .mm-prov{color:var(--text-faint);text-transform:uppercase;letter-spacing:var(--tracking-label)}
+.cmp-chip-mark{display:inline-block;width:6px;height:6px;border-radius:var(--shape-circle);background:var(--rule-hard)}
+.cmp-chip-mark.run{background:var(--accent)}
+.cmp-chip-mark.ok{background:var(--ok)}
+.cmp-chip-mark.bad{background:var(--bad)}
+/* The scoreboard chart: a mark is a way to pick its model, and the picked one is ringed. */
+.cmp-chartcard{margin-bottom:var(--space-2)}
+.scatter .sc-dot{cursor:pointer}
+.scatter .sc-dot.sel{stroke:var(--text-ink);stroke-width:2}
+.scatter .sc-lbl.sel{fill:var(--text-ink)}
+/* sidebar footer, one row: GitHub and stars, the two phone apps, theme. */
+.r-bottom{flex-wrap:nowrap}
+.r-bottom .r-gh{padding:var(--space-2) var(--spacing)}
+.r-bottom .r-gh-mark{gap:var(--spacing)}
+.r-bottom .r-stars{letter-spacing:0}
+.r-bottom .r-store{display:inline-flex;align-items:center}
+.r-bottom .r-store svg{display:block}
+/* Run: the five captions sit beside what the model wrote, not above it. */
+.mw-two{display:grid;grid-template-columns:minmax(260px,2fr) 3fr;gap:var(--space-4);align-items:stretch;margin-top:var(--space-4)}
+.mw-two .mw-caps-l{margin-top:0}
+.mw-two .mw-caps{margin:var(--space-2) 0 0;padding-left:var(--space-4)}
+.mw-two .mw-caps li{font-size:var(--text-sm)}
+.mw-two .mw-answer{height:auto;min-height:110px;max-height:240px}
+@container (max-width:760px){ .mw-two{grid-template-columns:1fr} }
+/* sidebar footer: the two phone apps, a rule, then GitHub with its stars. */
+.r-bottom .r-gh-mark{margin-left:var(--space-2)}
+.r-bottom .r-starbox{display:inline-flex;align-items:center;gap:calc(var(--spacing) * 0.5);line-height:1}
+.r-bottom .r-star{display:block}
+.r-bottom .r-stars{font-family:var(--face-mono);font-size:var(--text-xs);line-height:1;letter-spacing:0;text-transform:none}
+.r-bottom .r-starbox:has(.r-stars[hidden]){display:none}
+.mw-membar.loading i{transition:none}
