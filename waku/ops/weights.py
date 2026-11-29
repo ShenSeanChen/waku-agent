@@ -66,6 +66,10 @@ FILE_TYPES = {
 _SCALARS = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f",
             7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
 _VOCAB_KEY = "tokenizer.ggml.tokens"
+# GPT-2's display alphabet: a byte that prints stays itself, and each of the
+# 68 that do not (controls, the space, 127 to 160, 173) is drawn as U+0100 on.
+_GPT2_HIDDEN = [*range(33), *range(127, 161), 173]
+_GPT2_CHAR = {b: chr(b) for b in range(256)} | {b: chr(256 + i) for i, b in enumerate(_GPT2_HIDDEN)}
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 
@@ -140,6 +144,7 @@ class Model:
             self.mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
         self.meta: dict = {}
         self.tokens: list = []
+        self._ids: dict[str, int] | None = None
         self.tensors: list[dict] = []
         self.by_name: dict[str, dict] = {}
         self.header_end = 0
@@ -247,9 +252,11 @@ class Model:
                 "architecture": arch,
                 "model_name": m.get("general.name") or m.get("general.basename"),
                 "block_count": g("block_count"),
+                "head_count": g("attention.head_count"),
                 "context_length": g("context_length"),
                 "embedding_length": g("embedding_length"),
                 "vocab_size": len(self.tokens) or g("vocab_size"),
+                "tokenizer": m.get("tokenizer.ggml.model"),
                 "license": lic,
                 "file_type": ft,
                 "quantization": FILE_TYPES.get(ft, None if ft is None else f"file_type {ft}"),
@@ -272,6 +279,17 @@ class Model:
         return {"name": self.name, "total": n, "start": start,
                 "tokens": [{"id": i, "text": self.tokens[i]}
                            for i in range(start, min(n, start + count))]}
+
+    def token_find(self, text: str) -> dict:
+        """The id of the token that is exactly `text`, or None. A "gpt2"
+        vocabulary stores each token's bytes in the GPT-2 display alphabet
+        (a space is "\u0120"), so the text is put into that alphabet first."""
+        if self._ids is None:
+            self._ids = {t: i for i, t in enumerate(self.tokens)}
+        key = text
+        if self.meta.get("tokenizer.ggml.model") == "gpt2":
+            key = "".join(_GPT2_CHAR[b] for b in text.encode("utf-8"))
+        return {"name": self.name, "text": text, "id": self._ids.get(key)}
 
     def corner(self, tname: str, rows: int, cols: int, tail: int = 0) -> dict:
         """The top-left rows x cols of one table, decoded. Larger than 64 on
@@ -574,6 +592,8 @@ def answer_get(route: str, q: dict) -> tuple[int, dict]:
         if route == "tokens":
             return 200, get_model(q.get("name", "")).token_slice(
                 _int(q, "start", 0), _int(q, "count", 40))
+        if route == "token_find":
+            return 200, get_model(q.get("name", "")).token_find(q.get("text", ""))
         if route == "ps":
             try:
                 _st, obj = ollama_json("GET", "/api/ps", timeout=5)
