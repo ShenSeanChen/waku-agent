@@ -471,7 +471,8 @@ class FakeSlack:
     to, and answers as Slack does: a JSON body, and the token's scopes in the
     `x-oauth-scopes` header."""
 
-    def __init__(self, scopes="app_mentions:read,chat:write", auth=None, connections=None):
+    def __init__(self, scopes="app_mentions:read,chat:write,reactions:write,"
+                 "channels:history,groups:history", auth=None, connections=None):
         self.scopes = scopes
         self.auth = auth or {"ok": True, "team": "Acme", "user": "waku"}
         self.connections = connections or {"ok": True, "url": "wss://example.invalid/link"}
@@ -527,6 +528,22 @@ def test_slack_connected_names_the_workspace_and_sends_each_token_to_its_own_che
     assert ok is True
     assert line == "connected · workspace Acme as waku · hears 1 channel"
     assert fake.calls == [("auth.test", BOT), ("apps.connections.open", APP)]
+
+
+def test_slack_app_with_only_the_two_required_scopes_is_still_connected():
+    """The first manifest asked for two scopes. That app still answers
+    mentions, so its line is connected, and it names what each optional
+    scope would add."""
+    ok, line = _slack(_slack_env(), FakeSlack(scopes="app_mentions:read,chat:write"))
+
+    assert ok is True and line.startswith("connected · workspace Acme as waku · hears 1 channel")
+    for scope in ("reactions:write", "channels:history", "groups:history"):
+        assert f"without the scope {scope}" in line
+    assert "follow-ups in a thread" in line and "eyes mark" in line
+
+    ok, line = _slack(_slack_env(), FakeSlack(
+        scopes="app_mentions:read,chat:write,channels:history,groups:history"))
+    assert ok is True and "reactions:write" in line and "history" not in line
 
 
 def test_slack_names_a_missing_scope():

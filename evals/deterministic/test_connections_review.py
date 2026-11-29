@@ -89,6 +89,42 @@ def test_slack_is_set_up_with_the_persons_own_app_like_telegram(home, monkeypatc
     assert token.value == "" and token.last4 == "oken", "a token is never in the payload"
 
 
+def test_the_slack_setup_prompt_asks_for_what_the_code_needs(home):
+    """The dialog's "Copy setup prompt" hands a coding agent a manifest. It
+    must grant what waku/alwayson/sources/slack.py checks for, and no more."""
+    import yaml
+
+    from waku.alwayson.sources import slack
+
+    row = next(item for item in integrations.INTEGRATIONS if item.key == "slack")
+    prompt = row.setup_prompt
+    assert prompt, "Slack is the one connection with a setup prompt"
+    theirs = yaml.safe_load(prompt.split("```yaml\n")[1].split("```")[0])
+    ours = yaml.safe_load(slack.MANIFEST.read_text(encoding="utf-8"))
+    assert theirs["display_information"]["name"] == "Waku Local"
+    assert theirs["features"]["bot_user"]["display_name"] == "Waku Local"
+    assert theirs["oauth_config"] == ours["oauth_config"]
+    assert theirs["settings"] == ours["settings"]
+    assert tuple(theirs["oauth_config"]["scopes"]["bot"]) == slack.MANIFEST_SCOPES
+    assert tuple(theirs["settings"]["event_subscriptions"]["bot_events"]) == slack.MANIFEST_EVENTS
+    # Answering a mention needs two scopes and one event. The rest is
+    # optional, and the prompt names each optional scope and event.
+    assert slack.BOT_SCOPES == ("app_mentions:read", "chat:write")
+    assert slack.MANIFEST_SCOPES == slack.BOT_SCOPES + tuple(slack.OPTIONAL_SCOPES)
+    assert slack.MANIFEST_EVENTS == (slack.BOT_EVENT, *slack.THREAD_EVENTS)
+    for name in (*slack.OPTIONAL_SCOPES, *slack.THREAD_EVENTS):
+        assert f"`{name}`" in prompt.split("```yaml")[0], name
+    assert slack.APP_SCOPE in prompt and "waku serve" in prompt
+    for field in row.env:
+        assert field.name in prompt and f'"{field.label}"' in prompt
+    assert "Never ask me to paste a token" in prompt
+
+    view = next(v for v in integrations.list_connections() if v.key == "slack")
+    assert view.setup_prompt == prompt, "the dialog reads it from the payload"
+    others = [v.key for v in integrations.list_integrations() if v.setup_prompt and v.key != "slack"]
+    assert others == []
+
+
 def test_the_manifest_doc_the_slack_card_links_to_exists():
     doc = (Path(integrations.__file__).resolve().parents[1] / "docs" / "integrations.md")
     assert "### Slack from a manifest" in doc.read_text(encoding="utf-8")
