@@ -21,7 +21,7 @@
 const MW_GIB = 1073741824;
 const MW_TOKENS_PER_PAGE = 40;
 let mwModel = null, mwCurrent = null, mwTensor = null, mwAsCodes = false, mwReq = 0;
-let mwTab = "file", mwLastTps = null, mwMachine = null, mwModels = null, mwWanted = "";
+let mwTab = "run", mwLastTps = null, mwMachine = null, mwModels = null, mwWanted = "";
 let mwPs = null, mwPsErr = "", mwPsTimer = null, mwMemTimer = null;
 
 function mwEl(id){ return document.getElementById(id); }
@@ -36,9 +36,10 @@ async function mwGet(route, params, background){
 }
 
 /* ------------------------------------------------------------ the page */
-const MW_TABS = [["file", "Open weights"], ["run", "Run"]];
+// Run is first and is what a bare #model opens: watch it work, then look inside.
+const MW_TABS = [["run", "Run"], ["file", "Open weights"]];
 // "Where it lives" was a third tab until Sean folded it into Run; its old link still opens Run.
-function mwTabOf(sub){ return sub === "lives" ? "run" : MW_TABS.some(t => t[0] === sub) ? sub : "file"; }
+function mwTabOf(sub){ return sub === "lives" ? "run" : MW_TABS.some(t => t[0] === sub) ? sub : "run"; }
 const mwArrow = `<div class="mw-arr" aria-hidden="true"><svg class="mw-ic" viewBox="0 0 34 34"><path d="M4 17h24M20 9l8 8-8 8"/></svg></div>`;
 
 VIEWS.model = function(d, sub){
@@ -47,16 +48,15 @@ VIEWS.model = function(d, sub){
   setTimeout(mwMount, 0);
   const tabs = uiTabs(MW_TABS.map(([k, label]) => ({label, href: "#model/" + k, on: k === mwTab})));
   return `<div class="mw" id="mw">
-  <div class="mw-top">${tabs}<label class="mw-pick"><span class="lbl-mono">model</span><select id="mw-model" aria-label="Local model" onchange="mwChooseModel(this.value)"></select></label></div>
+  <div class="mw-top">${tabs}<div class="mw-facts" id="mw-facts" title="The model that is selected, as a file on this computer">
+      <span class="mw-fact"><b id="mw-f-size">&ndash;</b><span>file</span></span>
+      <span class="mw-fact"><b id="mw-f-total">&ndash;</b><span>numbers (the weights)</span></span>
+      <span class="mw-fact"><b id="mw-f-tables">&ndash;</b><span>tables</span></span>
+      <span class="mw-fact"><b id="mw-f-bits">&ndash;</b><span id="mw-f-bits-l">bits per number</span></span>
+    </div><label class="mw-pick"><span class="lbl-mono">model</span><select id="mw-model" aria-label="Local model" onchange="mwChooseModel(this.value)"></select></label></div>
   <div id="mw-none"></div>
 
   <section class="mw-pane" id="mw-p-file">
-    <div class="mw-facts">
-      <div class="mw-fact"><b id="mw-f-size">&ndash;</b><span>one file on this computer</span></div>
-      <div class="mw-fact"><b id="mw-f-total">&ndash;</b><span>numbers (the &ldquo;weights&rdquo;)</span></div>
-      <div class="mw-fact"><b id="mw-f-tables">&ndash;</b><span>tables of numbers</span></div>
-      <div class="mw-fact"><b id="mw-f-bits">&ndash;</b><span id="mw-f-bits-l">bits per number, on average</span></div>
-    </div>
     <div class="mw-map" id="mw-map"></div>
     <div class="mw-block" id="mw-block"></div>
     <div class="mw-panel"><div id="mw-tensor"><p class="mw-soft">Reading the file header&hellip;</p></div></div>
@@ -65,11 +65,12 @@ VIEWS.model = function(d, sub){
       <div class="mw-hint" id="mw-hint"></div>
       <div class="mw-list" id="mw-list" onclick="mwListClick(event)"></div>
     </details>
-    <details class="mw-vocab"><summary>The vocabulary: every token this model knows</summary>
+    <details class="mw-vocab" id="mw-vocab"><summary>The vocabulary: every token this model knows</summary>
           <div class="mw-vocab-head"><span class="mw-soft" id="mw-vocab-l"></span>
             <span class="mw-grow"></span><span class="mw-soft">from id</span>
             <input id="mw-tstart" type="number" min="0" value="1000" onchange="mwLoadTokens()">
             ${uiButton("&larr;", {size: "sm", onclick: "mwPageTokens(-1)", title: "Previous page"})}${uiButton("&rarr;", {size: "sm", onclick: "mwPageTokens(1)", title: "Next page"})}</div>
+          <div class="mw-vocab-ex" id="mw-vocab-ex"></div>
           <div class="mw-tokens" id="mw-tokens"></div>
         </details>
   </section>
@@ -114,7 +115,7 @@ VIEWS.model = function(d, sub){
         <div class="mw-body"><div id="mw-s-text" class="mw-s-text"></div></div></div>
       ${mwArrow}
       <div class="mw-st"><header><svg class="mw-ic" viewBox="0 0 40 40"><rect x="4" y="14" width="9" height="12" rx="2"/><rect x="15.5" y="14" width="9" height="12" rx="2"/><rect x="27" y="14" width="9" height="12" rx="2"/></svg><h4>2 · tokens</h4></header>
-        <div class="mw-body"><b class="mw-big" id="mw-s-pieces">&ndash;</b><div class="mw-sq" id="mw-s-sq"></div><span class="mw-soft">tokens in: your words, plus the chat format around them</span></div></div>
+        <div class="mw-body"><b class="mw-big" id="mw-s-pieces">&ndash;</b><div class="mw-sq" id="mw-s-sq"></div><span class="mw-soft">tokens in: your words, plus the chat format around them</span>${uiButton("see the vocabulary", {level: "tertiary", size: "sm", onclick: "mwOpenVocab(event)", title: "Every token this model knows"})}</div></div>
       ${mwArrow}
       <div class="mw-st"><header><svg class="mw-ic" viewBox="0 0 40 40"><rect x="7" y="6" width="26" height="7" rx="1.5"/><rect x="7" y="16.5" width="26" height="7" rx="1.5"/><rect x="7" y="27" width="26" height="7" rx="1.5"/></svg><h4 id="mw-s-blocks-l">3 · blocks</h4></header>
         <div class="mw-body"><svg class="mw-stack" id="mw-stack" viewBox="0 0 120 252"></svg>${uiButton("open a block", {level: "tertiary", size: "sm", onclick: "mwOpenBlock(event)", title: "See the tables inside one block"})}</div></div>
@@ -197,6 +198,26 @@ function mwShowTab(sub){
   });
   MW_TABS.forEach(([k]) => { const p = mwEl("mw-p-" + k); if (p) p.classList.toggle("on", k === mwTab); });
   if (mwTab === "run") mwPollPs();
+  mwLand();
+}
+// A button on Run that opens a place on Open weights: change the tab, then
+// scroll to that place once its pane is on screen.
+let mwLandOn = "";
+function mwGoFile(id){
+  mwLandOn = id;
+  if (mwTab === "file") mwLand(); else location.hash = "#model/file";
+}
+function mwLand(){
+  const el = mwTab === "file" && mwLandOn && mwEl(mwLandOn);
+  if (!el) return;
+  mwLandOn = "";
+  requestAnimationFrame(() => el.scrollIntoView({block: "start"}));
+}
+// From the "tokens" station: the vocabulary, unfolded.
+function mwOpenVocab(e){
+  if (e) e.stopPropagation();
+  mwEl("mw-vocab").open = true;
+  mwGoFile("mw-vocab");
 }
 // The Models page's "Look inside" link lands here with the model it named.
 function mwOpen(name){
@@ -271,7 +292,7 @@ function mwFillPicker(){
 function mwChooseModel(name){ mwWanted = name; mwLoadModel(name); }
 function mwRedrawAll(){
   if (!mwModel) return;
-  mwRenderFacts(); mwRenderList(); mwRenderWhere(); mwRenderTensor(); mwLoadTokens();
+  mwRenderFacts(); mwRenderList(); mwRenderWhere(); mwRenderTensor(); mwLoadTokens(); mwLoadExamples();
   mwBuildStack(); mwResetCaps(); mwRest(); mwRenderMem();
 }
 
@@ -310,7 +331,7 @@ function mwRenderFacts(){
   mwEl("mw-f-total").textContent = mwCommas(t.total_weights);
   mwEl("mw-f-tables").textContent = mwCommas(t.tensor_count);
   mwEl("mw-f-bits").textContent = t.bits_per_weight ? t.bits_per_weight.toFixed(2) : "–";
-  mwEl("mw-f-bits-l").textContent = "bits per number, on average" + (m.quantization ? " (" + m.quantization + ")" : "");
+  mwEl("mw-f-bits-l").textContent = "bits per number" + (m.quantization ? " (" + m.quantization + ")" : "");
 }
 // What one table does, as a short name and one line. Read from the table's
 // own name; "norm" is checked first because attn_q_norm also contains attn_q.
@@ -318,9 +339,7 @@ function mwRole(name){
   const n = name.toLowerCase();
   if (n.startsWith("token_embd")) return ["token rows", "one row of numbers for every token"];
   if (n === "output.weight") return ["scores", "a score for every token it knows"];
-  if (n.includes("attn_q_norm")) return ["steady the query", "keeps its numbers in range"];
-  if (n.includes("attn_k_norm")) return ["steady the key", "keeps its numbers in range"];
-  if (n.includes("norm")) return ["steady", "keeps the numbers in range first"];
+  if (n.includes("norm")) return [MW_STEADY, "keeps the numbers in range"];
   if (n.includes("attn_q")) return ["query", "what am I looking for?"];
   if (n.includes("attn_k")) return ["key", "what do I offer?"];
   if (n.includes("attn_v")) return ["value", "what I pass on"];
@@ -355,63 +374,98 @@ function mwPickPart(key){
 function mwOpenBlock(e){
   if (e) e.stopPropagation();
   if (typeof mwPartKey(mwCurrent) !== "number") mwPickPart(0);
-  location.hash = "#model/file";
+  mwGoFile("mw-map");
 }
+// A norm table only keeps numbers in range. It is drawn with a dashed edge
+// so the eye can tell it from the tables that carry what the model learned.
+const MW_STEADY = "steady (normalise)";
+const MW_STEADY_HINT = "keeps the numbers in range; it does not learn a meaning";
+const mwIsSteady = name => /norm/.test(name);
 // One table as a card. A table's own steadying (norm) table rides on its
-// card as a small second button instead of taking a card of its own.
+// card as a small second button: two tables, drawn as one step.
 function mwCard(t, norm){
   const [short, line] = mwRole(t.name);
-  const on = t.name === mwCurrent, non = norm && norm.name === mwCurrent;
-  return `<div class="mw-card${on ? " on" : ""}"><button type="button" class="mw-card-b" data-name="${esc(t.name)}" title="${esc(t.name)}" onclick="mwSelectTensor(this.dataset.name)">
-    <b>${esc(short)}</b><span>${esc(line)}</span></button>${norm ? `<button type="button" class="mw-card-x${non ? " on" : ""}" data-name="${esc(norm.name)}" title="${esc(norm.name)}" onclick="mwSelectTensor(this.dataset.name)">+ its steadying table</button>` : ""}</div>`;
+  const on = t.name === mwCurrent, non = norm && norm.name === mwCurrent, steady = mwIsSteady(t.name);
+  return `<div class="mw-card${on ? " on" : ""}${steady ? " mw-card-n" : ""}"><button type="button" class="mw-card-b" data-name="${esc(t.name)}" title="${esc(t.name + (steady ? ": " + MW_STEADY_HINT : ""))}" onclick="mwSelectTensor(this.dataset.name)">
+    <b>${esc(short)}</b><span>${esc(line)}</span></button>${norm ? `<button type="button" class="mw-card-x${non ? " on" : ""}" data-name="${esc(norm.name)}" title="${esc(norm.name + ": " + MW_STEADY_HINT)}" onclick="mwSelectTensor(this.dataset.name)">+ ${MW_STEADY}</button>` : ""}</div>`;
 }
-// The step's own norm table, as a small chip at the head of the step.
-function mwNormChip(t){
-  return t ? `<button type="button" class="mw-chipb${t.name === mwCurrent ? " on" : ""}" data-name="${esc(t.name)}" title="${esc(t.name)}" onclick="mwSelectTensor(this.dataset.name)">first, steady the numbers</button>` : "";
+// One row of a block, read left to right: steady the numbers, then the tables
+// that run at the same time (stacked), then the one that follows, then the
+// result is added back. `stack` is a list of [table, its own norm table].
+// The name the Transformer paper (Attention Is All You Need, 2017) uses.
+function mwPaper(name){ return name ? `<span class="mw-paper" title="What the Transformer paper calls this">${esc(name)}</span>` : ""; }
+function mwFlow(title, about, first, stack, last, paper){
+  const arrow = `<svg class="mw-ic mw-map-arr" viewBox="0 0 34 34" aria-hidden="true"><path d="M4 17h24M20 9l8 8-8 8"/></svg>`;
+  const cols = [];
+  if (first) cols.push(mwCard(first));
+  if (stack.length) cols.push(`<div class="mw-stack-c">${stack.length > 1 ? `<span class="lbl-mono">at the same time${paper ? " " + mwPaper([paper.row, paper.stack].filter(Boolean).join(", ")) : ""}</span>` : ""}${stack.map(([t, norm]) => mwCard(t, norm)).join("")}</div>`);
+  if (last) cols.push(mwCard(last));
+  if (!cols.length) return "";
+  cols.push(`<div class="mw-back">added back to the token's numbers ${mwPaper("Add")}</div>`);
+  return `<div class="mw-flow"><div class="mw-flow-h"><b>${title}</b><span class="mw-soft">${about}</span></div><div class="mw-flow-r">${cols.join(arrow)}</div></div>`;
+}
+// "11 tables in this block: 7 big ones and 4 that only steady the numbers",
+// counted from the block's own tables.
+function mwCountLine(tables){
+  const steady = tables.filter(t => mwIsSteady(t.name)).length, big = tables.length - steady;
+  const s = n => n === 1 ? "one" : "ones";
+  return `<p class="mw-count"><b>${tables.length} tables in this block</b>: ${big} big ${s(big)}` +
+    (steady ? ` and ${steady} that only steady the numbers <i class="mw-count-n" aria-hidden="true"></i> <span class="mw-soft">Steady ${MW_STEADY_HINT.replace(";", ":")}.</span>` : "") + `</p>`;
 }
 // Level 1 is the whole model: the way in, every block, the way out. Level 2
 // is the part that was clicked, as its tables grouped by what they do.
+let mwBlockShown = 0;
 function mwRenderWhere(){
   if (!mwModel || !mwEl("mw-map")) return;
-  const n = mwModel.metadata.block_count || 0, sel = mwPartKey(mwCurrent);
+  const n = mwModel.metadata.block_count || 0, cur = mwPartKey(mwCurrent);
+  // The panel under the map always shows a block (the first one to start
+  // with). The way in and the way out are three tables in all, so they sit
+  // in the map itself, each as its own small button.
+  if (typeof cur === "number") mwBlockShown = cur;
+  if (!(mwBlockShown < n)) mwBlockShown = 0;
+  const sel = n ? mwBlockShown : cur;
   const arrow = `<svg class="mw-ic mw-map-arr" viewBox="0 0 34 34" aria-hidden="true"><path d="M4 17h24M20 9l8 8-8 8"/></svg>`;
   let blks = "";
   for (let i = 0; i < n; i++) blks += `<button type="button" class="mw-blk${sel === i ? " on" : ""}" title="block ${i + 1} of ${n}" aria-label="block ${i + 1} of ${n}" onclick="mwPickPart(${i})">${sel === i ? i + 1 : ""}</button>`;
+  const mini = key => mwTablesOf(key).map(t => { const [short] = mwRole(t.name), steady = mwIsSteady(t.name);
+    const paper = t.name.startsWith("token_embd") ? "Embedding" : steady ? "Norm" : t.name === "output.weight" ? "Linear" : "";
+    return `<button type="button" class="mw-mini${t.name === mwCurrent ? " on" : ""}${steady ? " mw-mini-n" : ""}" data-name="${esc(t.name)}" title="${esc(t.name + (steady ? ": " + MW_STEADY_HINT : ""))}" onclick="mwSelectTensor(this.dataset.name)">${esc(steady ? "steady" : short)}${paper ? ` <i>${paper}</i>` : ""}</button>`; }).join("");
+  // `paper` is the name the 2017 Transformer paper gives the same part.
+  const end = (key, title, line, paper, after) => `<div class="mw-end mw-end-box${cur === key ? " on" : ""}"><div class="mw-end-h"><b>${title}</b><span>${line}</span></div><div class="mw-minis">${mini(key)}${after || ""}</div></div>`;
   mwEl("mw-map").innerHTML = `<div class="lbl-mono">the whole model. Click a part.</div>
   <div class="mw-maprow">
-    <button type="button" class="mw-end${sel === "emb" ? " on" : ""}" onclick="mwPickPart('emb')"><b>the way in</b><span>tokens become numbers</span></button>
+    ${end("emb", "the way in", "tokens become numbers", "Embedding")}
     ${arrow}
     <div class="mw-mid"><div class="mw-blks">${blks}</div><div class="mw-blk-ends"><span>1</span><span class="mw-soft">${n} blocks, one after another. Every block does the same two steps with its own tables.</span><span>${n}</span></div></div>
     ${arrow}
-    <button type="button" class="mw-end${sel === "out" ? " on" : ""}" onclick="mwPickPart('out')"><b>the way out</b><span>numbers become scores</span></button>
+    ${end("out", "the way out", "numbers become scores", "Norm, Linear, Softmax", `<span class="mw-calc" title="Softmax: turns the scores into chances that add up to 1. A calculation, not a table, so there is nothing to open.">&rarr; chances <i>Softmax</i></span>`)}
   </div>`;
   const tables = mwTablesOf(sel);
-  const find = re => tables.find(t => re.test(t.name));
-  const step = (title, about, chip, cards) => cards
-    ? `<div class="mw-step"><div class="mw-step-h"><b>${title}</b><span class="mw-soft">${about}</span>${chip}</div><div class="mw-cards">${cards}</div></div>` : "";
+  const step = (title, about, cards) => cards
+    ? `<div class="mw-step"><div class="mw-step-h"><b>${title}</b><span class="mw-soft">${about}</span></div><div class="mw-cards">${cards}</div></div>` : "";
   const plain = rows => rows.map(t => mwCard(t)).join("");
   let h;
   if (typeof sel === "number"){
-    // Each norm table is shown with what it serves: the step's own as a chip,
-    // the query's and the key's on their cards.
+    // Every table is placed once. What is left over (a table this page has
+    // no place for) is listed under "Other", so the count always adds up.
     const used = new Set();
-    const take = re => { const t = find(re); if (t) used.add(t.name); return t; };
-    const attnNorm = take(/attn_norm/), ffnNorm = take(/ffn_norm/), qNorm = take(/attn_q_norm/), kNorm = take(/attn_k_norm/);
-    const attn = tables.filter(t => /attn/.test(t.name) && !used.has(t.name));
-    const ffn = tables.filter(t => /ffn/.test(t.name) && !used.has(t.name));
-    const rest = tables.filter(t => !/attn|ffn/.test(t.name));
-    const attnCards = attn.map(t => mwCard(t, /attn_q\./.test(t.name) ? qNorm : /attn_k\./.test(t.name) ? kNorm : null)).join("");
-    h = `<h3>Block ${sel + 1} of ${n}</h3><div class="mw-steps">` +
-      step("Step 1: attention", "each token looks back at the earlier ones", mwNormChip(attnNorm), attnCards) +
-      `<svg class="mw-ic mw-map-arr" viewBox="0 0 34 34" aria-hidden="true"><path d="M4 17h24M20 9l8 8-8 8"/></svg>` +
-      step("Step 2: feed-forward", "then each token is reworked on its own", mwNormChip(ffnNorm), plain(ffn)) +
-      `</div>` + step("Other", "", "", plain(rest));
+    const take = re => { const t = tables.find(x => re.test(x.name) && !used.has(x.name)); if (t) used.add(t.name); return t; };
+    const pair = (re, normRe) => { const t = take(re); return t ? [[t, normRe ? take(normRe) : null]] : []; };
+    const attnNorm = take(/attn_norm/), ffnNorm = take(/ffn_norm/);
+    const attn = [...pair(/attn_q\./, /attn_q_norm/), ...pair(/attn_k\./, /attn_k_norm/), ...pair(/attn_v\./)];
+    const ffn = [...pair(/ffn_gate\./), ...pair(/ffn_up\./)];
+    const attnOut = take(/attn_output\./), ffnDown = take(/ffn_down\./);
+    h = `<div class="mw-block-h"><h3>Block ${sel + 1} of ${n}</h3>${mwCountLine(tables)}</div>` +
+      mwFlow("Attention", "each token looks back at the earlier ones", attnNorm, attn, attnOut,
+        {row: "Multi-head attention", stack: mwModel.metadata.head_count ? mwModel.metadata.head_count + " heads" : "many heads"}) +
+      mwFlow("Feed-forward", "then each token is reworked on its own", ffnNorm, ffn, ffnDown, {row: "Feed forward"}) +
+      step("Other", "", plain(tables.filter(t => !used.has(t.name))));
   } else if (sel === "emb"){
-    h = `<h3>The way in</h3>` + step("Embedding", "each token is swapped for its row of numbers", "", plain(tables));
+    h = `<h3>The way in</h3>` + step("Embedding", "each token is swapped for its row of numbers", plain(tables));
   } else if (sel === "out"){
-    h = `<h3>The way out</h3>` + step("Output", "the final numbers become a score for every token", "", plain(tables));
+    h = `<h3>The way out</h3>` + step("Output", "the final numbers become a score for every token", plain(tables));
   } else {
-    h = `<h3>Other tables</h3>` + step("", "", "", plain(tables));
+    h = `<h3>Other tables</h3>` + step("", "", plain(tables));
   }
   mwEl("mw-block").innerHTML = h;
 }
@@ -472,11 +526,11 @@ function mwRenderTensor(){
     ? `1 row &times; ${mwCommas(C)} columns = <b>${mwCommas(d.count)}</b> numbers`
     : `${mwCommas(R)} rows &times; ${mwCommas(C)} columns = <b>${mwCommas(d.count)}</b> numbers` +
       (d.shape.length > 2 ? ` <span class="mw-soft">(first slice of ${d.shape.join(" × ")})</span>` : "");
-  let h = `<h3 class="mw-tname">${esc(d.name)}</h3><div class="mw-desc">${esc(mwDescribe(d.name, C))}</div><div class="mw-shape">${shapeLine}</div>`;
+  let h = `<h3 class="mw-tname">${esc(d.name)}</h3><div class="mw-desc">${esc(mwDescribe(d.name, C))}</div>`;
   const hasCodes = !!d.codes;
   if (!hasCodes) mwAsCodes = false;
   const showCodes = hasCodes && (mwAsCodes || !d.values);
-  h += `<div class="mw-bar2">${uiBadge("stored as " + esc(d.type), "value")}`;
+  h += `<div class="mw-bar2"><span class="mw-shape">${shapeLine}</span>${uiBadge("stored as " + esc(d.type), "value")}`;
   if (hasCodes) h += `<label class="mw-toggle"><input type="checkbox" ${showCodes ? "checked" : ""} ${d.values ? "" : "disabled"} onchange="mwAsCodes=this.checked;mwRenderTensor()">show the codes the file really stores</label>`;
   if (showCodes) h += `<span class="mw-legend">0 <i class="codes"></i> ${d.code_levels - 1}</span>`;
   else if (d.values) h += `<span class="mw-legend">negative <i class="signs"></i> positive</span>`;
@@ -519,16 +573,69 @@ async function mwSelectTensor(name){
     mwTensor = d; mwRenderTensor();
   } catch (e){ if (id === mwReq) mwEl("mw-tensor").innerHTML = uiNotice("failed", esc(e.message)); }
 }
+// The file keeps each token's bytes in the GPT-2 display alphabet: a byte
+// that prints is itself, and the 68 that do not (controls, the space, 127 to
+// 160, 173) are drawn as U+0100 onwards, so a space reads "Ġ" and Chinese
+// reads as accented Latin letters. This turns a token back into its bytes;
+// null means the token is not in that alphabet and is shown as it is stored.
+const MW_GPT2_HIDDEN = [...Array(33).keys(), ...Array.from({length: 34}, (_, i) => 127 + i), 173];
+function mwTokBytes(text){
+  const out = [];
+  for (const ch of text){
+    const c = ch.codePointAt(0);
+    if (c < 256) out.push(c);
+    else if (c - 256 < MW_GPT2_HIDDEN.length) out.push(MW_GPT2_HIDDEN[c - 256]);
+    else return null;
+  }
+  return out;
+}
+// One token as a chip: its id, then its real text. A token that is only a
+// piece of a multi-byte character has no text of its own, so its bytes show.
+function mwTokChip(t){
+  const bytes = mwModel.metadata.tokenizer === "gpt2" ? mwTokBytes(t.text) : null;
+  let p = bytes ? mwPieceLabel(bytes, t.text) : {text: mwVisible(t.text), hex: false}, why = "part of a character";
+  // A control byte has nothing to draw either: show its number, not a blank.
+  if (bytes && !p.hex && /[\x00-\x1f\x7f]/.test(mwStrict.decode(new Uint8Array(bytes)).replace(/[\n\t\r]/g, ""))){
+    p = {text: bytes.map(b => b.toString(16).toUpperCase().padStart(2, "0")).join(" "), hex: true}; why = "a control byte, not text";
+  }
+  return `<span class="mw-tok${p.hex ? " mw-tok-hex" : ""}${t.id === mwTokMark ? " on" : ""}"${p.hex ? ` title="${why}"` : ""}><i>${t.id}</i>${esc(p.hex ? p.text.replace(/^bytes /, "") : p.text)}</span>`;
+}
+let mwTokMark = -1;
 async function mwLoadTokens(){
   if (!mwModel || !mwEl("mw-tstart")) return;
   const start = Math.max(0, parseInt(mwEl("mw-tstart").value, 10) || 0);
   try {
     const d = await mwGet("tokens", {name: mwModel.name, start, count: MW_TOKENS_PER_PAGE});
     mwEl("mw-tstart").value = d.start;
-    mwEl("mw-vocab-l").textContent = "Every token this model knows, " + mwCommas(d.total) + " of them. The grey number is the token's id: its row in the way-in table. Ġ means a space before it, Ċ means a new line. A token can be a word, a piece of a word, one Chinese character, or a bit of code.";
-    mwEl("mw-tokens").innerHTML = d.tokens.map(t => `<span class="mw-tok"><i>${t.id}</i>${esc(t.text)}</span>`).join("") ||
+    mwEl("mw-vocab-l").textContent = mwCommas(d.total) + " tokens. The number is the token's id: its row in the way-in table. A token can be a word, a piece of a word, a Chinese character or word, punctuation or a bit of code. ␣ is a space, ↵ is a new line.";
+    mwEl("mw-tokens").innerHTML = d.tokens.map(mwTokChip).join("") ||
       `<span class="mw-soft">This file has no token list.</span>`;
   } catch (e){ mwEl("mw-tokens").innerHTML = `<span class="mw-soft">${esc(e.message)}</span>`; }
+}
+// Three real tokens to jump to, looked up in this model's own vocabulary:
+// for each kind, the first text on its list that is one whole token here.
+const MW_EXAMPLES = [["an English word", [" Paris", " the"]], ["Chinese", ["你好", "中国", "的"]], ["code", ["();\n", " def", " return"]]];
+async function mwLoadExamples(){
+  const box = mwEl("mw-vocab-ex"), name = mwModel && mwModel.name;
+  if (!box || !name) return;
+  box.innerHTML = "";
+  const first = async texts => {
+    for (const text of texts){
+      const r = await mwGet("token_find", {name, text}).catch(() => null);
+      if (r && r.id !== null && r.id !== undefined) return r;
+    }
+    return null;
+  };
+  const found = await Promise.all(MW_EXAMPLES.map(([, texts]) => first(texts)));
+  if (!mwModel || mwModel.name !== name || !found.some(Boolean)) return;
+  box.innerHTML = `<span class="lbl-mono">examples</span>` + found.map((r, i) => r
+    ? uiButton(`${MW_EXAMPLES[i][0]}: <code>${esc(mwVisible(r.text))}</code>`, {size: "sm", onclick: `mwJumpToken(${r.id})`, title: "Jump to token " + r.id}) : "").join("");
+}
+// Show the page of the vocabulary that holds this token, and mark it.
+function mwJumpToken(id){
+  mwTokMark = id;
+  mwEl("mw-tstart").value = Math.max(0, id - 4);
+  mwLoadTokens();
 }
 function mwPageTokens(dir){
   const s = mwEl("mw-tstart");
@@ -542,11 +649,12 @@ async function mwLoadModel(name){
   try { mwModel = await mwGet("model", {name}); }
   catch (e){ mwEl("mw-tensor").innerHTML = uiNotice("failed", esc(e.message)); return; }
   mwFillPicker();
-  mwCurrent = (mwModel.tensors.find(x => x.name === "token_embd.weight") || mwModel.tensors[0] || {}).name || null;
+  mwBlockShown = 0;
+  mwCurrent = (mwModel.tensors.find(x => x.name === "blk.0.attn_q.weight") || mwModel.tensors.find(x => x.name === "token_embd.weight") || mwModel.tensors[0] || {}).name || null;
   mwTensor = null; mwAsCodes = false; mwEl("mw-q").value = "";
   mwRenderFacts(); mwRenderList(); mwRenderWhere();
   if (mwCurrent) mwSelectTensor(mwCurrent);
-  mwLoadTokens();
+  mwTokMark = -1; mwLoadTokens(); mwLoadExamples();
   mwResetCaps(); mwResetRun(); mwBuildStack(); mwPollPs();
   mwLoadThink(name);
 }
