@@ -2030,12 +2030,12 @@ def _start_local_serve(settings):
 
     try:
         settings.ensure_home()
-        sources, routes = configured(settings)
+        sources, reply_routes = configured(settings)
         sources.pop("telegram", None)
         # The agent is built from the settings as they are when a run starts,
         # so a model picked in the chat is the model the next Slack reply uses.
         run = AgentRun(lambda: Waku(settings=load_settings()), observer=_observer)
-        service = Service(settings, sources=sources, routes=routes,
+        service = Service(settings, sources=sources, routes=reply_routes,
                           senders=senders.configured(settings), run=run)
         service.start()
     except AlreadyRunning:
