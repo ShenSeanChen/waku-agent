@@ -211,10 +211,52 @@ function mwLookInsideLine(d){
       .then(r => { mwModels = r.models; if (activeView === "models" && !editing) render(); })
       .catch(() => {}));
   }
-  if (!mwModels || !mwModels.length) return "";
-  return `<div class="mw-inside"><span class="meta">Model files on this computer:</span>${mwModels.map(m =>
+  const have = (mwModels || []).map(m => m.name);
+  const inside = have.length ? `<div class="mw-inside"><span class="meta">Model files on this computer:</span>${mwModels.map(m =>
     `<code>${esc(m.name)}</code>${uiButton("Look inside", {level: "tertiary", size: "sm", onclick: "mwOpen(this.dataset.model)",
-      attrs: `data-model="${esc(m.name)}"`, title: "See the numbers in this model's file"})}`).join("")}</div>`;
+      attrs: `data-model="${esc(m.name)}"`, title: "See the numbers in this model's file"})}`).join("")}</div>` : "";
+  if (!mwModels) return inside;
+  // One press installs a model through Ollama. Ollama itself is a download.
+  const offer = Object.keys(MW_INSTALLABLE).filter(n => !have.includes(n));
+  const install = `<div class="mw-install"><span class="meta">Install a model:</span>${offer.map(n =>
+    uiButton(`${esc(n)} <span class="mw-soft">${MW_INSTALLABLE[n]}</span>`, {size: "sm", onclick: "mwInstall(this.dataset.model, this)",
+      attrs: `data-model="${esc(n)}"`, title: "Download this model with Ollama"})).join("")}
+    <a class="meta" href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">No Ollama yet? Download it first</a>
+    <span class="meta" id="mw-install-msg"></span></div>`;
+  return inside + install;
+}
+const MW_INSTALLABLE = {"qwen3:8b": "5.2 GB", "deepseek-r1:8b": "5.2 GB", "llama3.2:3b": "2.0 GB"};
+let mwInstalling = false;
+async function mwInstall(name, btn){
+  if (mwInstalling) return;
+  mwInstalling = true; editing = true;   // hold the page's own refresh while it downloads
+  const say = t => { const e = document.getElementById("mw-install-msg"); if (e) e.textContent = t; };
+  if (btn) btn.disabled = true;
+  say(`Starting ${name}...`);
+  let err = "";
+  try {
+    const r = await fetch("/api/weights/do", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({action: "pull", model: name})});
+    if (!r.ok && !r.body){ throw new Error(r.statusText); }
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    for (;;){
+      const {value, done} = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, {stream: true});
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0){
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+        if (!line) continue;
+        const j = JSON.parse(line);
+        if (j.error){ err = String(j.error); continue; }
+        say(j.total ? `${name}: ${Math.floor((j.completed || 0) / j.total * 100)}% of ${(j.total / 1e9).toFixed(1)} GB` : `${name}: ${j.status || ""}`);
+      }
+    }
+  } catch (e){ err = e.message || String(e); }
+  mwInstalling = false; editing = false;
+  if (err){ say("Could not install: " + err); if (btn) btn.disabled = false; return; }
+  mwModels = null; mwFilesAsked = false; render();
 }
 function mwFillPicker(){
   const s = mwEl("mw-model");

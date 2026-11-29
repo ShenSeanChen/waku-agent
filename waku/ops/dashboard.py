@@ -1692,10 +1692,36 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             body = {}
         body = body if isinstance(body, dict) else {}
-        if body.get("action") not in ("run", "terminal"):
+        if body.get("action") not in ("run", "terminal", "pull"):
             self._send_json(404, {"error": "not found"})
             return
         name = str(body.get("model") or "")
+        if body.get("action") == "pull":
+            # Install one of the offered models: relay Ollama's own download,
+            # line by line, so the page can show how far it is. Only a name on
+            # the page's own short list, and never hosted: a click here writes
+            # gigabytes to the disk of whoever runs this server.
+            if name not in weights.INSTALLABLE or handover.enabled():
+                self._send_json(404, {"error": "not a model this page installs"})
+                return
+            try:
+                conn, resp = weights.ollama("POST", "/api/pull", {"model": name, "stream": True}, timeout=3600)
+            except OSError:
+                self._send_json(502, {"error": "Ollama is not running. Install or open Ollama first."})
+                return
+            try:
+                self.send_response(200 if resp.status == 200 else 502)
+                self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                while line := resp.readline():
+                    self.wfile.write(line)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            finally:
+                conn.close()
+            return
         if name not in {m["name"] for m in weights.list_models()}:
             self._send_json(404, {"error": f"model {name!r} is not installed in Ollama"})
             return

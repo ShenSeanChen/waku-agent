@@ -1392,3 +1392,5 @@ main h3{font-family:var(--face-mono);font-size:var(--text-xs);color:var(--text-f
 /* The gap between a table's corner and its far edge. */
 .mw-grid td.mw-gap,.mw-grid th.mw-gap{background:transparent;color:var(--text-faint);text-align:center;letter-spacing:0}
 .mw-grid thead td.mw-gap{width:28px}
+/* the Models page's row of models one press installs */
+.mw-install{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin:var(--space-3) 0 0}
