@@ -2018,6 +2018,36 @@ def bind_host() -> str:
     return host
 
 
+def _start_local_serve(settings):
+    """Start what `waku serve` runs (worker, timers, dispatcher, the Slack and
+    GitHub sources) inside the dashboard. Returns the service, or None when
+    another `waku serve` holds the lock or it cannot start."""
+    from waku.alwayson import senders
+    from waku.alwayson.serve import AgentRun, Service, configured, sources_line
+    from waku.alwayson.worker import AlreadyRunning
+    from waku.app import Waku
+    from waku.gateway.cli import _observer
+
+    try:
+        settings.ensure_home()
+        sources, routes = configured(settings)
+        sources.pop("telegram", None)
+        # The agent is built from the settings as they are when a run starts,
+        # so a model picked in the chat is the model the next Slack reply uses.
+        run = AgentRun(lambda: Waku(settings=load_settings()), observer=_observer)
+        service = Service(settings, sources=sources, routes=routes,
+                          senders=senders.configured(settings), run=run)
+        service.start()
+    except AlreadyRunning:
+        print("(serve) `waku serve` is already running, so it keeps answering Slack and GitHub.")
+        return None
+    except Exception as exc:  # noqa: BLE001 - the dashboard must still open
+        print(f"(serve) could not start the Slack and GitHub listeners: {exc}")
+        return None
+    print("(serve) " + sources_line(service).strip())
+    return service
+
+
 def main() -> None:
     # Port precedence: WAKU_DASHBOARD_PORT, then the conventional PORT (used by
     # deploy platforms and IDE preview panes), then 7777. If it's taken, walk on.
@@ -2056,9 +2086,15 @@ def main() -> None:
         register_gateway_reloader(supervisor.reconcile)
         supervisor.reconcile()
         # Spec 026: a hosted container runs the always-on worker, timer loop
-        # and dispatcher in this process. None on a person's own machine,
-        # where `waku serve` is its own command.
+        # and dispatcher in this process. None on a person's own machine.
         alwayson = handover.start(load_settings())
+        if alwayson is None and not handover.enabled() and os.getenv("WAKU_DASHBOARD_SERVE", "1") != "0":
+            # On a person's own machine the dashboard also listens for Slack
+            # mentions and GitHub events, so one command is enough. Telegram
+            # stays with the dashboard's own gateway above. If `waku serve`
+            # already runs, it keeps the job and this is skipped.
+            # WAKU_DASHBOARD_SERVE=0 leaves the listeners to `waku serve`.
+            alwayson = _start_local_serve(load_settings())
         # Spec 038 F: find lapsed sign-ins before anyone asks, in the
         # background and with no browser, so the chat can show its card.
         if not handover.enabled():

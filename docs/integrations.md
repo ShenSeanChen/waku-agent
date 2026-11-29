@@ -60,6 +60,12 @@ A message that arrives while a run is busy, or just before a restart, is
 answered after the restart. `waku telegram` runs the turn while the message is
 still in memory, so a crash at that moment loses the message.
 
+The dashboard on your own machine starts the same listeners for Slack and
+GitHub when it opens, so `make dashboard` alone is enough for those two;
+Telegram stays with the dashboard's own gateway. If `waku serve` is already
+running it keeps the job and the dashboard starts nothing. Set
+`WAKU_DASHBOARD_SERVE=0` to leave the listeners to `waku serve`.
+
 It listens to whichever of these three you configure in `.env`:
 
 | Source | Set | What is heard |
