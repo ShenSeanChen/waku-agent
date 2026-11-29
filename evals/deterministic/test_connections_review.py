@@ -92,21 +92,34 @@ def test_slack_is_set_up_with_the_persons_own_app_like_telegram(home, monkeypatc
 def test_the_slack_setup_prompt_asks_for_what_the_code_needs(home):
     """The dialog's "Copy setup prompt" hands a coding agent a manifest. It
     must grant what waku/alwayson/sources/slack.py checks for, and no more."""
-    import yaml
+    import re
 
     from waku.alwayson.sources import slack
 
     row = next(item for item in integrations.INTEGRATIONS if item.key == "slack")
     prompt = row.setup_prompt
     assert prompt, "Slack is the one connection with a setup prompt"
-    theirs = yaml.safe_load(prompt.split("```yaml\n")[1].split("```")[0])
-    ours = yaml.safe_load(slack.MANIFEST.read_text(encoding="utf-8"))
-    assert theirs["display_information"]["name"] == "Waku Local"
-    assert theirs["features"]["bot_user"]["display_name"] == "Waku Local"
-    assert theirs["oauth_config"] == ours["oauth_config"]
-    assert theirs["settings"] == ours["settings"]
-    assert tuple(theirs["oauth_config"]["scopes"]["bot"]) == slack.MANIFEST_SCOPES
-    assert tuple(theirs["settings"]["event_subscriptions"]["bot_events"]) == slack.MANIFEST_EVENTS
+
+    # Read with text tools, not a YAML library: the core depends on none.
+    def body(text: str) -> str:
+        """A manifest without its comments and blank lines."""
+        return "\n".join(line.rstrip() for line in text.splitlines()
+                         if line.strip() and not line.lstrip().startswith("#"))
+
+    def items(text: str, key: str) -> tuple[str, ...]:
+        """The list under `key:`, in order."""
+        block = re.search(rf"^(\s*){key}:\n((?:\1\s+- .+\n?)+)", text, re.MULTILINE)
+        assert block, key
+        return tuple(line.split("- ", 1)[1].strip() for line in block.group(2).splitlines())
+
+    theirs = body(prompt.split("```yaml\n")[1].split("```")[0])
+    ours = body(slack.MANIFEST.read_text(encoding="utf-8"))
+    assert re.search(r"^display_information:\n\s+name: Waku Local$", theirs, re.MULTILINE)
+    assert re.search(r"^\s+display_name: Waku Local$", theirs, re.MULTILINE)
+    # everything from the scopes down is the manifest the listener ships, line for line
+    assert theirs[theirs.index("oauth_config:"):] == ours[ours.index("oauth_config:"):]
+    assert items(theirs, "bot") == slack.MANIFEST_SCOPES
+    assert items(theirs, "bot_events") == slack.MANIFEST_EVENTS
     # Answering a mention needs two scopes and one event. The rest is
     # optional, and the prompt names each optional scope and event.
     assert slack.BOT_SCOPES == ("app_mentions:read", "chat:write")
