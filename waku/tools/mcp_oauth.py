@@ -30,6 +30,14 @@ script. Waku Memory's authorization server rotates the refresh token on every
 refresh and refuses the old one, so two processes must not spend the same
 refresh token. The provider takes a lock on the file around a refresh, reads
 the file again first, and uses tokens another process already refreshed.
+
+The SDK also forgets where to refresh. It learns the authorization server's
+token endpoint during a sign-in and keeps it in memory only. A process that
+loads the token from the file has no endpoint, so the SDK guesses `/token` on
+the MCP server's own host. Waku Memory's token endpoint is on another host
+and treg's is `/oauth/token`, so on 2026-11-29 every refresh got a 404 and
+each sign-in lasted one hour. The provider now looks the endpoint up, the way
+a sign-in does, before a refresh that has none.
 """
 
 from __future__ import annotations
@@ -52,6 +60,21 @@ except ImportError:  # Windows has no fcntl: the refused-refresh re-read still h
     fcntl = None
 
 from mcp.client.auth import OAuthClientProvider, TokenStorage
+from mcp.client.auth.exceptions import OAuthFlowError
+
+try:  # the SDK's own discovery helpers; an SDK without them refreshes as before
+    from mcp.client.auth.utils import (
+        build_oauth_authorization_server_metadata_discovery_urls,
+        build_protected_resource_metadata_discovery_urls,
+        create_oauth_metadata_request,
+        credentials_match_issuer,
+        handle_auth_metadata_response,
+        handle_protected_resource_response,
+        issuers_match,
+    )
+    _CAN_DISCOVER = True
+except ImportError:
+    _CAN_DISCOVER = False
 from mcp.shared.auth import (
     AuthorizationCodeResult,
     OAuthClientInformationFull,
@@ -338,8 +361,10 @@ class SignInNeeded(RuntimeError):
 class _FileSharedProvider(OAuthClientProvider):
     """The SDK's provider, made to share one token file with other processes.
 
-    It changes three moments of the SDK's flow, and nothing else:
+    It changes four moments of the SDK's flow, and nothing else:
 
+    - before a refresh with no token endpoint in memory: the endpoint is
+      discovered from the server's metadata, instead of guessed;
     - loading: the stored expiry is restored with the token, so an hour-old
       token is refreshed instead of sent;
     - before a refresh: the lock is taken and the file read again, and tokens
@@ -381,6 +406,47 @@ class _FileSharedProvider(OAuthClientProvider):
             return True
         return await super()._handle_refresh_response(response)
 
+    async def _discover_token_endpoint(self):
+        """Find the authorization server's metadata, as a sign-in does.
+
+        An async generator of the discovery requests, which takes each
+        response back: first the resource's metadata, which names the
+        authorization server, then that server's own metadata, which names
+        the token endpoint. It leaves the context as it was when a document
+        is missing, or when the server it names is not the one this client
+        registered with: the refresh token is never sent to another issuer.
+        """
+        ctx = self.context
+        prm = None
+        for url in build_protected_resource_metadata_discovery_urls(None, ctx.server_url):
+            prm = await handle_protected_resource_response(
+                (yield create_oauth_metadata_request(url)))
+            if prm:
+                break
+        auth_server = None
+        if prm:
+            try:
+                await self._validate_resource_match(prm)
+            except OAuthFlowError:
+                return
+            auth_server = self._select_authorization_server(
+                [str(u) for u in prm.authorization_servers])
+        issuer = auth_server or ctx.get_authorization_base_url(ctx.server_url)
+        if not credentials_match_issuer(ctx.client_info, issuer, ctx.client_metadata_url):
+            return
+        for url in build_oauth_authorization_server_metadata_discovery_urls(
+                auth_server, ctx.server_url):
+            ok, found = await handle_auth_metadata_response(
+                (yield create_oauth_metadata_request(url)))
+            if not ok:
+                return
+            if found:
+                if issuers_match(str(found.issuer), issuer):
+                    ctx.protected_resource_metadata = prm
+                    ctx.auth_server_url = auth_server
+                    ctx.oauth_metadata = found
+                return
+
     async def _auth_flow(self, request):
         if not self._initialized:
             await self._initialize()
@@ -388,6 +454,21 @@ class _FileSharedProvider(OAuthClientProvider):
         if not self.context.is_token_valid() and self.context.can_refresh_token():
             held = await self._file.lock()
             self._adopt_file_tokens()
+        try:
+            if (_CAN_DISCOVER and self.context.oauth_metadata is None
+                    and not self.context.is_token_valid()
+                    and self.context.can_refresh_token()):
+                # The refresh is about to be sent: learn where it goes.
+                finder = self._discover_token_endpoint()
+                try:
+                    lookup = await finder.__anext__()
+                    while True:
+                        lookup = await finder.asend((yield lookup))
+                except StopAsyncIteration:
+                    pass
+        except BaseException:
+            self._file.unlock(held)
+            raise
         flow = super()._auth_flow(request)
         try:
             outgoing = await flow.__anext__()
