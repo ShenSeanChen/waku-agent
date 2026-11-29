@@ -25,6 +25,7 @@ import pytest
 pytest.importorskip("mcp", reason="the MCP connector is an optional extra")
 
 import httpx2  # noqa: E402  (the SDK's own HTTP client, installed with mcp)
+from mcp.client.auth.exceptions import OAuthRegistrationError  # noqa: E402
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken  # noqa: E402
 
 from waku.tools.mcp_oauth import FileTokenStorage, SignInNeeded, build_provider  # noqa: E402
@@ -260,3 +261,91 @@ def test_refreshed_tokens_are_written_private(tmp_path, monkeypatch):
     asyncio.run(connect(a_turn(tmp_path, []), server))
     assert storage._path.stat().st_mode & 0o777 == 0o600
     assert not storage._path.with_suffix(".tmp").exists()
+
+
+# The token endpoint is not at `/token` on the MCP server's host. On
+# 2026-11-29 both real servers answered every refresh with 404 for that
+# reason: Waku Memory's authorization server is on another host, and treg's
+# endpoint is `/oauth/token`. The SDK learns the endpoint during a sign-in and
+# keeps it in memory, so a process that loaded the token from the file guessed.
+
+ISSUER = "https://auth.example.test/auth/v1"
+TOKEN_ENDPOINT = f"{ISSUER}/oauth/token"
+
+
+class SeparateAuthServer(FakeAuthServer):
+    """The same server, with its authorization server on another host, found
+    only through the two discovery documents."""
+
+    def __init__(self, issuer: str = ISSUER) -> None:
+        super().__init__()
+        self.issuer = issuer
+        self.asked: list[str] = []
+
+    async def handle(self, request: httpx2.Request) -> httpx2.Response:
+        url = str(request.url)
+        self.asked.append(url)
+        if url == "https://memory.example.test/.well-known/oauth-protected-resource/mcp":
+            return httpx2.Response(200, request=request, json={
+                "resource": URL, "authorization_servers": [self.issuer]})
+        if url == "https://auth.example.test/.well-known/oauth-authorization-server/auth/v1":
+            return httpx2.Response(200, request=request, json={
+                "issuer": self.issuer,
+                "authorization_endpoint": f"{self.issuer}/oauth/authorize",
+                "token_endpoint": f"{self.issuer}/oauth/token"})
+        if url == f"{self.issuer}/oauth/token":
+            # The parent class answers a refresh at the path "/token".
+            return await super().handle(httpx2.Request(
+                "POST", "https://auth.example.test/token", content=request.content))
+        if request.url.path == "/token":
+            return httpx2.Response(404, request=request)
+        return await super().handle(request)
+
+
+def signed_in_with_issuer(tmp_path, server: FakeAuthServer, issuer: str) -> FileTokenStorage:
+    storage = FileTokenStorage(tmp_path, "waku_memory", URL)
+    client = OAuthClientInformationFull(client_id="waku-client", issuer=issuer,
+                                        redirect_uris=["http://127.0.0.1:41765/callback"])
+    asyncio.run(storage.set_client_info(client))
+    asyncio.run(storage.set_tokens(server.sign_in()))
+    return storage
+
+
+def test_a_new_process_refreshes_at_the_discovered_token_endpoint(tmp_path, monkeypatch):
+    """The bug itself: the refresh goes to the endpoint the authorization
+    server publishes, not to `/token` on the MCP server's host."""
+    server = SeparateAuthServer()
+    storage = signed_in_with_issuer(tmp_path, server, ISSUER)
+    later(monkeypatch, 2 * HOUR)
+    server.expire_access_tokens()
+
+    needed: list = []
+    status = asyncio.run(connect(a_turn(tmp_path, needed), server))
+
+    assert (status, needed, server.refreshes) == (200, [], ["rt1"])
+    assert TOKEN_ENDPOINT in server.asked
+    assert "https://memory.example.test/token" not in server.asked
+    assert stored_tokens(storage)["refresh_token"] == "rt2"
+
+
+def test_a_fresh_token_asks_for_no_discovery_document(tmp_path):
+    server = SeparateAuthServer()
+    signed_in_with_issuer(tmp_path, server, ISSUER)
+    assert asyncio.run(connect(a_turn(tmp_path, []), server)) == 200
+    assert server.asked == [URL]
+
+
+def test_a_refresh_token_is_never_sent_to_another_issuer(tmp_path, monkeypatch):
+    """The server now names an authorization server this client did not
+    register with. The refresh token is not sent there. The SDK starts a new
+    sign-in with a registration, which this fake does not offer."""
+    other = "https://auth.example.test/other"
+    server = SeparateAuthServer(issuer=other)
+    signed_in_with_issuer(tmp_path, server, ISSUER)
+    later(monkeypatch, 2 * HOUR)
+    server.expire_access_tokens()
+
+    with pytest.raises(OAuthRegistrationError):
+        asyncio.run(connect(a_turn(tmp_path, []), server))
+    assert f"{other}/oauth/token" not in server.asked
+    assert server.refreshes == []
