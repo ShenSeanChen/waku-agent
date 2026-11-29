@@ -476,6 +476,7 @@ class AgentRun:
         self._factory, self._observer, self._log = agent_factory, observer, log
         self._agent: Any | None = None
         self._connectors: frozenset[str] | None = None
+        self._chosen: tuple[str, str] | None = None
 
     def _build(self) -> None:
         """Build the agent on first use, and build it again when the servers
@@ -484,12 +485,39 @@ class AgentRun:
         from waku.tools import connectors
 
         if self._agent is not None:
-            if connectors.ready(self._agent.settings.home) == self._connectors:
+            if self._model_changed():
+                self._log("(serve) the chosen model changed; the next run uses it")
+                self.close()
+            elif connectors.ready(self._agent.settings.home) == self._connectors:
                 return
-            self._log("(serve) the connected servers changed; loading their tools")
-            self.close()
+            else:
+                self._log("(serve) the connected servers changed; loading their tools")
+                self.close()
         self._agent = self._factory()
         self._connectors = connectors.ready(self._agent.settings.home)
+        self._chosen = self._choice()
+
+    @staticmethod
+    def _choice() -> tuple[str, str] | None:
+        """The provider and model the settings name right now, or None when
+        they cannot be read."""
+        try:
+            from waku.config import load_settings
+
+            now = load_settings()
+            return (now.provider, now.model)
+        except Exception:  # noqa: BLE001 - never a reason to stop answering
+            return None
+
+    def _model_changed(self) -> bool:
+        """Has the person picked another provider or model since this agent was
+        built? The dashboard's model switch writes the choice to the settings,
+        so a fresh read is compared with the read taken when the agent was
+        built. Comparing with the agent's own settings would rebuild on every
+        run for a factory that builds from settings fixed at start, as
+        `waku serve` does: its agent never matches a later choice."""
+        now = self._choice()
+        return now is not None and self._chosen is not None and now != self._chosen
 
     def __call__(self, session_id: str, batch: list[Event]) -> runs.Outcome:
         self._build()
