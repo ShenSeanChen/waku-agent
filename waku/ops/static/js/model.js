@@ -133,8 +133,10 @@ VIEWS.model = function(d, sub){
 /* Called after the page's markup is in place, and again on every tab change
    (main.js does not rebuild this view on the 5s refresh). */
 // The model this page suggests to someone who has none, and opens first when
-// it is there. Small enough for a 16 GB computer.
-const MW_SUGGESTED = "qwen3.5:9b";
+// it is there. Small enough for a 16 GB computer, and one GGUF file on every
+// system: on Apple chips Ollama stores qwen3.5:9b as MLX safetensors, which
+// this page cannot open, so pulling it would leave the page still empty.
+const MW_SUGGESTED = "qwen3:8b";
 
 // What a person with no local model sees: the two steps, each one click.
 // The link goes to Ollama's own download page; the button copies the command
@@ -161,7 +163,7 @@ function mwMount(){
       return;
     }
     mwFillPicker();
-    const pick = mwModels.find(m => m.name === mwWanted) || mwModels.find(m => m.name === MW_SUGGESTED) || mwModels.find(m => m.name === "qwen3:8b") || mwModels[0];
+    const pick = mwModels.find(m => m.name === mwWanted) || mwModels.find(m => m.name === MW_SUGGESTED) || mwModels[0];
     if (mwModel && mwModel.name === pick.name) mwRedrawAll(); else mwLoadModel(pick.name);
   };
   if (mwModels) { start(); return; }

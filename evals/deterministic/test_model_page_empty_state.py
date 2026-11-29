@@ -36,6 +36,9 @@ def test_one_button_copies_the_command_for_the_suggested_model():
     suggested = re.search(r'^const MW_SUGGESTED = "([a-z0-9.:-]+)";', JS, re.MULTILINE)
     assert suggested, "one constant names the model the page suggests"
     assert "m.name === MW_SUGGESTED" in JS, "the suggested model opens first when it is there"
+    assert suggested.group(1) == "qwen3:8b", (
+        "suggest a model Ollama stores as one GGUF file everywhere: qwen3.5:9b arrives as "
+        "MLX safetensors on Apple chips, and this page lists only GGUF")
 
 
 def test_the_page_downloads_and_runs_nothing_itself():
