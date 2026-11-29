@@ -300,9 +300,13 @@ function compareCol(res){
       ${why?`<div class="meta" style="color:var(--bad)"><b>${esc(why)}</b></div>`:""}
       <div class="meta" style="opacity:.7">${esc(res.error)}</div>`, {cls: "cmp-col err", size: "sm"});
   }
-  const tools = (res.tools||[]).map(t => t.tool === "delegate_task"
-    ? `<span class="stage done subagent" title="the loop spawned a pi sub-agent on ${esc(res.model)} to write &amp; run the code">delegate_task → pi · ${esc(res.model)}</span>`
-    : toolChip(t.tool)).join("");
+  // One chip per tool, with how many times it ran: a model that searched
+  // nineteen times used to draw nineteen identical chips.
+  const toolRuns = new Map();
+  for (const t of (res.tools||[])) toolRuns.set(t.tool, (toolRuns.get(t.tool) || 0) + 1);
+  const tools = [...toolRuns].map(([name, n]) => name === "delegate_task"
+    ? `<span class="stage done subagent" title="the loop spawned a pi sub-agent on ${esc(res.model)} to write &amp; run the code">delegate_task → pi · ${esc(res.model)}${n > 1 ? " ×" + n : ""}</span>`
+    : uiBadge("tool · " + esc(name) + (n > 1 ? " ×" + n : ""), "ok", `tool · ${name}${n > 1 ? ", ran " + n + " times" : ""}`)).join("");
   const decision = res.gate ? res.gate.decision : "…";
   const gateBadgeHtml = uiBadge("gate · " + esc(decision), decision === "retrieve" ? "live" : "neutral");
   if (res.streaming){
@@ -1012,12 +1016,12 @@ function compareHistoryHtml(){
       `<span class="meta" style="color:var(--ok)">${money(a.total_cost_usd)}</span>`]))}` : "";
   const recent = hist.length ? `
     <h2 style="margin-top:var(--space-4)">Recent races <span class="meta" style="font-weight:400">— click to reopen</span></h2>
-    ${uiCard(hist.map((run, i) => uiRow(
+    ${uiCard(`<div class="cmp-recent">` + hist.map((run, i) => uiRow(
       esc((run.ts||"").slice(0,16).replace("T"," ")),
       `<code style="word-break:break-all">${esc((run.message||"").slice(0,90))}</code>`,
       `${(run.results||[]).length} models ${uiButton("×", {level: "tertiary", size: "sm", danger: true, title: "delete just this run",
         onclick: `event.stopPropagation(); deleteCompareRun('${esc(run.ts||"")}')`,
         attrs: `aria-label="delete just this run" style="margin-left:var(--space-2)"`})}`,
-      {onclick: `openCompareRun(${i})`})).join(""))}` : "";
+      {onclick: `openCompareRun(${i})`})).join("") + `</div>`)}` : "";
   return scoreboard + recent;
 }

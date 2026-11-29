@@ -269,6 +269,10 @@ NETWORK_CALLERS = {
     ("compare.js", "loadMemoryStores"): "user",
     ("diagram.js", "pollEvents"): "background",
     ("dock.js", "newChat"): "user",
+    # what a local model can do (think, or not) is asked once per model and
+    # kept for the page's life; a hosted tenant never has the local provider
+    ("dock.js", "syncThinkSwitch"): "user",
+    ("dock.js", "toggleLocalThinking"): "user",
     ("dock.js", "loadThreadInto"): "background",
     ("dock.js", "switchTo"): "user",
     # spec 008: the embedded chat never polls; it reads its header's state when

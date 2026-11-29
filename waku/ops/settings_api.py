@@ -96,6 +96,8 @@ def settings_info() -> dict:
         # graph workflows (triage-first turns) — same toggle contract as
         # experimental: the UI renders it, apply_settings writes it.
         "graph_workflows": s.graph_workflows,
+        # the chat's Thinking switch, for the local provider only
+        "local_thinking": s.local_thinking,
         # Waku Memory choice (spec 020): "" until the person answers.
         "memory_mode": s.memory_mode,
     }
@@ -133,7 +135,8 @@ def apply_settings(payload: dict) -> dict:
     env_path = str(env_write_path())
     # NOT `if toggle:` — turning it OFF sends "", which is falsy. Absent (None)
     # means "don't touch"; "" means "switch it off".
-    toggles = (("experimental", "WAKU_EXPERIMENTAL"), ("graph_workflows", "WAKU_GRAPH_WORKFLOWS"))
+    toggles = (("experimental", "WAKU_EXPERIMENTAL"), ("graph_workflows", "WAKU_GRAPH_WORKFLOWS"),
+               ("local_thinking", "WAKU_LOCAL_THINKING"))
     for field, env_name in toggles:
         value = payload.get(field)
         if value is not None:

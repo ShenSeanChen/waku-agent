@@ -383,9 +383,24 @@ async function snoozeSignIn(name){
 // "connect <name>" a person would type, and only then does a link appear.
 function noticeLine(n){
   const m = /Say "connect ([\w.-]+)"/.exec(n || "");
+  if (m && signInQuiet().includes(m[1])) return "";
   const button = m ? " " + uiButton("Sign in", {level: "secondary", size: "sm",
-    onclick: "signInTo(this.dataset.name, this)", attrs: `data-name="${esc(m[1])}"`}) : "";
-  return `<div class="meta plugin-notice">${esc(n)}${button}</div>`;
+    onclick: "signInTo(this.dataset.name, this)", attrs: `data-name="${esc(m[1])}"`})
+    + " " + uiButton("Not now", {level: "tertiary", size: "sm", title: "Hide this reminder for a day",
+    onclick: "quietSignIn(this.dataset.name)", attrs: `data-name="${esc(m[1])}"`}) : "";
+  return `<div class="meta plugin-notice"${m ? ` data-signin="${esc(m[1])}"` : ""}>${esc(n)}${button}</div>`;
+}
+// "Not now" on a reminder under a reply: quiet that connector for a day, here
+// and on the card above the chat, and take the lines already on screen away.
+function signInQuiet(){
+  try { const q = JSON.parse(localStorage.getItem("signInQuiet") || "{}"), now = Date.now();
+    return Object.keys(q).filter(k => now - q[k] < 24 * 3600 * 1000); } catch (_){ return []; }
+}
+function quietSignIn(name){
+  try { const q = JSON.parse(localStorage.getItem("signInQuiet") || "{}"); q[name] = Date.now();
+    localStorage.setItem("signInQuiet", JSON.stringify(q)); } catch (_){}
+  document.querySelectorAll(".plugin-notice[data-signin]").forEach(e => { if (e.dataset.signin === name) e.remove(); });
+  snoozeSignIn(name);
 }
 
 // While a turn runs we stream it live: stages light up as the harness reaches

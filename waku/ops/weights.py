@@ -273,10 +273,13 @@ class Model:
                 "tokens": [{"id": i, "text": self.tokens[i]}
                            for i in range(start, min(n, start + count))]}
 
-    def corner(self, tname: str, rows: int, cols: int) -> dict:
+    def corner(self, tname: str, rows: int, cols: int, tail: int = 0) -> dict:
         """The top-left rows x cols of one table, decoded. Larger than 64 on
         either side is refused, not clipped, so a caller cannot mistake a
-        clipped answer for the one it asked for."""
+        clipped answer for the one it asked for. With tail, the last `tail`
+        rows and columns of the whole table come too, so a page can draw the
+        corner, a gap, and the far edge: row_ids and col_ids say which is which."""
+        tail = max(0, min(int(tail), 8))
         if rows > MAX_CORNER or cols > MAX_CORNER:
             raise ValueError(f"a corner is at most {MAX_CORNER} x {MAX_CORNER}")
         t = self.by_name.get(tname)
@@ -297,6 +300,7 @@ class Model:
             "count": t["count"], "bytes": t["bytes"],
             "total_rows": total_rows, "total_cols": total_cols,
             "rows": rows, "cols": cols,
+            "row_ids": None, "col_ids": None,
             "values": None, "codes": None, "code_levels": None,
             "exact": False, "note": "",
         }
@@ -314,9 +318,12 @@ class Model:
         cache: dict[int, tuple] = {}
         values, codes = [], []
         has_codes = False
-        for r in range(rows):
+        row_ids = list(range(rows)) + [i for i in range(total_rows - tail, total_rows) if i >= rows]
+        col_ids = list(range(cols)) + [i for i in range(total_cols - tail, total_cols) if i >= cols]
+        res["row_ids"], res["col_ids"] = row_ids, col_ids
+        for r in row_ids:
             vrow, crow = [], []
-            for c in range(cols):
+            for c in col_ids:
                 flat = r * total_cols + c
                 b = flat // per_block
                 if b not in cache:
@@ -563,7 +570,7 @@ def answer_get(route: str, q: dict) -> tuple[int, dict]:
             return 200, get_model(q.get("name", "")).summary()
         if route == "tensor":
             return 200, get_model(q.get("name", "")).corner(
-                q.get("tensor", ""), _int(q, "rows", 16), _int(q, "cols", 16))
+                q.get("tensor", ""), _int(q, "rows", 16), _int(q, "cols", 16), _int(q, "tail", 0))
         if route == "tokens":
             return 200, get_model(q.get("name", "")).token_slice(
                 _int(q, "start", 0), _int(q, "count", 40))

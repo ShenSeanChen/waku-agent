@@ -173,6 +173,14 @@ def _provider(row: dict) -> Provider:
 
 
 LOCAL_PLACEHOLDER_KEY = "no-key-needed"
+# The providers.toml row for a model server on this computer.
+LOCAL = "local"
+
+
+def local_thinking() -> bool:
+    """May a local model think before it answers? Read from the environment on
+    every call, so the chat's Thinking switch works on the next message."""
+    return os.getenv("WAKU_LOCAL_THINKING", "") in ("1", "true", "yes")
 
 REGISTRY: dict[str, dict] = _registry()
 PROVIDERS: dict[str, Provider] = {name: _provider(row) for name, row in REGISTRY.items()}
@@ -361,7 +369,9 @@ def get_client(settings: Settings):
         # Spec 011 B1: the hosted free tier's proxy is told which turn each
         # call belongs to, and answers what the turn was charged.
         return TurnTagged(client) if settings.provider == PLATFORM else client
-    return OpenAICompatClient(api_key=api_key, base_url=base_url, timeout=timeout)
+    # Only the local row is told so: its calls carry the Thinking switch.
+    local = {"local": True} if settings.provider == LOCAL else {}
+    return OpenAICompatClient(api_key=api_key, base_url=base_url, timeout=timeout, **local)
 
 
 # The hosted free tier's provider row (providers.toml), whose endpoint is the
@@ -463,10 +473,12 @@ class OpenAICompatClient:
     provider metadata that subsequent tool requests need to echo back.
     """
 
-    def __init__(self, api_key: str, base_url: str | None = None, timeout: float = 120.0):
+    def __init__(self, api_key: str, base_url: str | None = None, timeout: float = 120.0,
+                 local: bool = False):
         import openai
 
         self._client = openai.OpenAI(api_key=api_key, base_url=base_url, timeout=timeout)
+        self._local = local   # the "local" provider: see local_thinking()
         self.messages = SimpleNamespace(create=self._create, stream=self._stream)
 
     def _remember_reasoning(self, model: str) -> None:
@@ -544,6 +556,11 @@ class OpenAICompatClient:
             # Default stays gpt-5.5 (#136); this only unlocks WAKU_MODEL=gpt-5.6-*.
             if (model or "").lower().startswith("gpt-5.6"):
                 kwargs["reasoning_effort"] = "none"
+        # A local model that thinks first (qwen3) spends most of a turn on it.
+        # Ollama skips the thinking for reasoning_effort "none"; a model that
+        # cannot stop (deepseek-r1) or never thinks (llama3) ignores the field.
+        if getattr(self, "_local", False) and not local_thinking():
+            kwargs["reasoning_effort"] = "none"
         if tools and model in getattr(self, "_reasoning_models", set()):
             kwargs = self._with_reasoning(kwargs)
         return kwargs
@@ -569,6 +586,12 @@ class OpenAICompatClient:
                         for msg in kwargs["messages"])):
                 self._remember_reasoning(kwargs["model"])
                 return self._call(self._with_reasoning(kwargs), **extra)
+            # A local server that does not know reasoning_effort: ask again
+            # without it, and let the model think as it would have.
+            if (getattr(self, "_local", False) and "reasoning_effort" in kwargs
+                    and getattr(exc, "status_code", None) == 400 and "reasoning_effort" in m):
+                return self._call({k: v for k, v in kwargs.items() if k != "reasoning_effort"},
+                                  **extra)
             if ("max_completion_tokens" in kwargs
                     and ("max_completion_tokens" in m or "max_tokens" in m)):
                 k = dict(kwargs)

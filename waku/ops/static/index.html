@@ -69,6 +69,7 @@
     <button class="btn btn-secondary btn-sm sessbtn" onclick="toggleSessMenu(event)">History &#9662;</button>
     <button class="btn btn-secondary btn-sm sessbtn teletoggle" id="teletoggle" onclick="toggleTele()" title="Show/hide per-turn stats: gate decision, seconds, iterations, tools">stats</button>
     <button class="modelchip" id="modelchip" onclick="toggleModelMenu(event)" title="Switch the model for this chat">&hellip;</button>
+    <span class="thinksw" id="thinksw" hidden><span class="thinksw-l" id="thinksw-l">Thinking</span><button type="button" id="thinksw-b" class="mw-sw" role="switch" aria-checked="false" aria-labelledby="thinksw-l" onclick="toggleLocalThinking()"><i></i></button></span>
   </div>
   <div id="docksignin"></div>
   <div class="chatlog" id="docklog"></div>
@@ -88,7 +89,7 @@
     </div>
   </div>
 </aside>
-<button id="dock-reopen" class="btn btn-primary" title="Open chat">&lsaquo; Chat</button>
+<button id="dock-reopen" type="button" title="Open chat" aria-label="Open chat"><i class="dock-mark" aria-hidden="true"></i></button>
 <!-- Frontend is split into focused classic scripts sharing one global scope
      (no build step, no modules). Order matters only in that main.js runs the
      bootstrap and must load LAST. See static/README.md for the file map. -->
