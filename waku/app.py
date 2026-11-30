@@ -171,6 +171,9 @@ class Waku:
         t0 = time.perf_counter()
 
         with self.tracer.turn(user_message):
+            # Spec 039 F2: every turn starts with no service's tools loaded.
+            if hasattr(self.tools, "new_turn"):
+                self.tools.new_turn()
             if hasattr(self.client, "turn_id"):   # waku-platform: spec 011 B1
                 self.client.turn_id = self.tracer.turn_id
             try:

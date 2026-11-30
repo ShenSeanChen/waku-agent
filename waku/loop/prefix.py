@@ -7,8 +7,10 @@ next cut is made where the size is.
 
 The parts, in the order Anthropic renders them:
 
-  tools     every tool's name, description and input schema, grouped by where
-            the tool comes from: Waku's own, or one MCP server each
+  tools     every tool sent on this call: its name, description and input
+            schema, grouped by where it comes from (Waku's own, or one MCP
+            server each). A service's tools that wait for load_tools are
+            counted apart, under `on_demand_by_source` (spec 039 F2)
   prefix    the part of the system prompt that does not change from turn to
             turn (SOUL.md, the model line, the harness rules)
   turn      the rest of the system prompt: the time, retrieved memory, skills
@@ -35,10 +37,14 @@ def _chars(value: Any) -> int:
 
 def sizes(tools: Any, stable_prefix: str, system: str, messages: list) -> dict:
     """One record for one turn. `tools` is the ToolRegistry."""
+    shown = tools.visible() if hasattr(tools, "visible") else tools.all()
+    shown_names = {t.name for t in shown}
     by_source: dict[str, dict[str, int]] = {}
+    on_demand: dict[str, dict[str, int]] = {}
     for tool in tools.all():
         source = tool.mcp[0] if tool.mcp else BUILT_IN
-        row = by_source.setdefault(source, {"count": 0, "chars": 0})
+        into = by_source if tool.name in shown_names else on_demand
+        row = into.setdefault(source, {"count": 0, "chars": 0})
         row["count"] += 1
         row["chars"] += _chars(tool.to_api())
     tool_chars = sum(row["chars"] for row in by_source.values())
@@ -52,6 +58,8 @@ def sizes(tools: Any, stable_prefix: str, system: str, messages: list) -> dict:
     total = sum(parts.values())
     return {
         "tools_by_source": dict(sorted(by_source.items(), key=lambda kv: -kv[1]["chars"])),
+        # spec 039 F2: registered but not sent, until load_tools asks
+        "on_demand_by_source": dict(sorted(on_demand.items(), key=lambda kv: -kv[1]["chars"])),
         "chars": parts,
         "cached_chars": parts["tools"] + parts["prefix"],
         "total_chars": total,
@@ -64,7 +72,10 @@ def line(record: dict) -> str:
     """The record as one log line a person can read in a container's log."""
     sources = ", ".join(f"{name} {row['count']} tools {row['chars']:,} chars"
                         for name, row in record["tools_by_source"].items())
+    waiting = ", ".join(f"{name} {row['count']}" for name, row in
+                        record.get("on_demand_by_source", {}).items())
     c = record["chars"]
     return (f"prefix sizes: about {record['approx_cached_tokens']:,} tokens cached "
             f"(estimate, chars/4). tools {c['tools']:,} chars [{sources}]; "
-            f"prefix {c['prefix']:,}; turn {c['turn']:,}; history {c['history']:,}")
+            f"prefix {c['prefix']:,}; turn {c['turn']:,}; history {c['history']:,}"
+            + (f"; on demand, not sent: {waiting}" if waiting else ""))
