@@ -229,6 +229,11 @@ class Settings:
     # gate when relevant. Without this cap a long thread (esp. the always-on
     # Telegram session) resends its whole history every turn until it explodes.
     history_turns: int = field(default_factory=lambda: int(os.getenv("WAKU_HISTORY_TURNS", "12")))
+    # Spec 039 A3: each earlier answer in that window is cut to this many
+    # characters; the chat log keeps it whole. 0, a laptop's default, cuts
+    # nothing. A hosted container is started with 1500.
+    history_answer_chars: int = field(
+        default_factory=lambda: int(os.getenv("WAKU_HISTORY_ANSWER_CHARS", "0")))
     # Tools a deployment does not offer, comma-separated as the model names
     # them (<server>_<tool> for MCP). The system prompt says not to call them.
     # Empty on a laptop; a hosted container is started with treg's balance and
@@ -250,10 +255,6 @@ class Settings:
     # chosen yet, and Waku behaves as it did before the choice existed: it
     # connects Waku Memory only if mcp.json names it. "hook" reads as "agent".
     memory_mode: str = field(default_factory=lambda: _memory_mode(os.getenv("WAKU_MEMORY_MODE", "")))
-    # Whether building the agent may open a browser to sign in to an MCP
-    # server that has no token yet. `waku serve` turns it off (spec 025): the
-    # server is left out until the owner has signed in through the link.
-    mcp_sign_in: bool = True
     retrieval_top_k: int = field(default_factory=lambda: int(os.getenv("WAKU_RETRIEVAL_TOP_K", "4")))
     # 'sqlite' (default, zero setup) or 'supabase' (pgvector upgrade path — see launch-rag).
     semantic_store: str = field(default_factory=lambda: os.getenv("WAKU_SEMANTIC_STORE", "sqlite"))
@@ -302,6 +303,12 @@ class Settings:
     # the plain loop, so this can never make Waku worse — only faster/cheaper.
     graph_workflows: bool = field(
         default_factory=lambda: os.getenv("WAKU_GRAPH_WORKFLOWS", "") in ("1", "true", "yes")
+    )
+    # Let a local model (Ollama, LM Studio) think before it answers. Off by
+    # default: on a laptop the thinking is most of the wait. The chat's
+    # "Thinking" switch writes it; waku/loop/models.py reads it on every call.
+    local_thinking: bool = field(
+        default_factory=lambda: os.getenv("WAKU_LOCAL_THINKING", "") in ("1", "true", "yes")
     )
 
     # --- Optional gateway

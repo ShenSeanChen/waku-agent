@@ -19,6 +19,7 @@ const TITLES = {chat:"Chat & watch",
                 compare:"Arena — race models and memory through the same loop",
                 "compare/models":"Model race — ten brains, one harness",
                 "compare/memory":"Memory race — one brain, five places to put facts",
+                model:"LLM — how a model works, on your own computer",
                 settings:"Behaviour — how a turn runs",
                 sql:"SQL console — read-only questions over state.db"};
 function render(){
@@ -70,7 +71,11 @@ function render(){
     a.dataset.v === view && (!a.dataset.sub || a.dataset.sub === effSub)));
   document.getElementById("title").textContent =
     TITLES[`${view}/${effSub}`] || TITLES[view] || view[0].toUpperCase()+view.slice(1);
-  if (view === "overview" || view === "graph"){
+  if (view === "model" && activeView === "model"){
+    // The Model page holds a run in flight and its own polling, so the 5s
+    // refresh never rebuilds it; a tab change only shows the other pane.
+    if (subChanged) mwShowTab(sub);
+  } else if (view === "overview" || view === "graph"){
     // don't rebuild mid-animation or the glowing SVG gets wiped
     if (activeView !== view || !animating){ document.getElementById("view").innerHTML = VIEWS[view](D); }
   } else if ((view === "memory" || view === "settings" || view === "sql" || view === "compare" || view === "models" || view === "connections" || view === "judgment") && editing && !subChanged){
@@ -187,6 +192,7 @@ async function refresh(background = false){
     resumeLive();   // a real reply: whatever paused us is over
     render(); tickLive();
     syncModelChip();  // keep the dock's model pill in sync with the active brain
+    renderSignInCards(D.sign_in);   // spec 038: connectors that need a sign-in
     applyTele();      // reflect the stats on/off choice (default on)
     syncLiveView(background);   // live-update an opened conversation (e.g. new phone messages)
     if (!dockRestored) restoreDock(background);
@@ -225,12 +231,30 @@ function wireResizer(id, cssVar, key, fromRight, min, max){
     document.addEventListener("mouseup", up);
   };
 }
+// GitHub stars beside the mark in the sidebar. One public, unauthenticated read
+// of api.github.com, kept for six hours in this browser; offline or
+// rate-limited, the number is simply not shown. It is the page's only request
+// to a host other than its own.
+function loadGithubStars(){
+  const stars = document.getElementById("gh-stars");
+  if (!stars) return;
+  const show = n => { stars.textContent = n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : String(n); stars.hidden = false; };
+  let c = null; try { c = JSON.parse(localStorage.getItem("ghStars") || "null"); } catch (_){}
+  if (c && typeof c.n === "number") show(c.n);
+  if (c && Date.now() - c.t <= 6 * 3600 * 1000) return;
+  fetch("https://api.github.com/repos/ShenSeanChen/waku-agent").then(r => r.ok ? r.json() : null).then(j => {
+    if (!j || typeof j.stargazers_count !== "number") return;
+    show(j.stargazers_count);
+    try { localStorage.setItem("ghStars", JSON.stringify({n: j.stargazers_count, t: Date.now()})); } catch (_){}
+  }).catch(() => {});
+}
+
 function wireChrome(){
   // The dock keeps its drag handle. The rail collapses instead of resizing,
   // and the collapse is not remembered: a rail that reopens closed hides the
   // navigation from someone coming back (Memory's rule).
   const dw = localStorage.getItem("dockW"); if (dw) document.documentElement.style.setProperty("--dock-w", dw+"px");
-  const rail = document.getElementById("nav"), btn = document.getElementById("nav-collapse");
+  const rail = document.getElementById("nav");
   // The handle stops where main would drop below --main-min: the same limit
   // the dock's CSS clamp holds, so a drag can never squeeze or cover the page.
   // A custom property reads back as its expression ("calc(480px + …)"), not
@@ -241,14 +265,41 @@ function wireChrome(){
   const dockMax = () => Math.min(680, window.innerWidth - rail.getBoundingClientRect().width
     - document.getElementById("dock-resizer").getBoundingClientRect().width - px("--main-min"));
   wireResizer("dock-resizer", "--dock-w", "dockW", true, 260, dockMax);
-  if (btn) btn.onclick = () => {
-    const c = rail.classList.toggle("collapsed");
-    btn.setAttribute("aria-expanded", String(!c));
-    btn.setAttribute("aria-label", c ? "Expand the sidebar" : "Collapse the sidebar");
-    btn.innerHTML = c ? "&#8250;" : "&#8249;";
-    // collapsed, the letter alone is on screen, so the name goes in the tooltip
-    rail.querySelectorAll(":scope > a").forEach(a => { a.title = c ? a.getAttribute("aria-label") : ""; });
+  // One button, left of the page title, shows or hides the menu (spec 048).
+  // In a wide window the sidebar sits beside the page or is gone: two states.
+  // Below 768px there is no room beside the page, so "shown" is a drawer over
+  // it, closed again by a link, Escape or a click outside.
+  const opener = document.getElementById("nav-open"), scrim = document.getElementById("nav-scrim");
+  const narrow = () => window.matchMedia("(max-width:767px)").matches;
+  const shown = () => narrow() ? rail.classList.contains("open") : !rail.classList.contains("collapsed");
+  const label = () => {
+    if (!opener) return;
+    opener.setAttribute("aria-expanded", String(shown()));
+    opener.setAttribute("aria-label", shown() ? "Hide the menu" : "Show the menu");
   };
+  const setDrawer = (open, refocus) => {
+    rail.classList.toggle("open", open);
+    if (open){ const first = rail.querySelector("a.on") || rail.querySelector("a[data-v]"); if (first) first.focus(); }
+    else if (refocus && opener) opener.focus();
+    label();
+  };
+  if (opener) opener.onclick = () => {
+    if (narrow()) setDrawer(!rail.classList.contains("open"), true);
+    else { rail.classList.toggle("collapsed"); label(); }
+  };
+  // the same action from inside the sidebar: its own hide button
+  const closer = document.getElementById("nav-close");
+  if (closer) closer.onclick = () => { if (narrow()) setDrawer(false, true); else { rail.classList.add("collapsed"); label(); if (opener) opener.focus(); } };
+  if (scrim) scrim.onclick = () => setDrawer(false, true);
+  // going to a page closes the drawer; the page is what the person asked for
+  rail.addEventListener("click", e => { if (e.target.closest("a[data-v]") && rail.classList.contains("open")) setDrawer(false, false); });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && rail.classList.contains("open")){ e.preventDefault(); setDrawer(false, true); }
+  });
+  loadGithubStars();
+  // crossing 768px: a drawer left open has no meaning in a wide window
+  window.matchMedia("(max-width:767px)").addEventListener("change", () => { rail.classList.remove("open"); label(); });
+  label();
 }
 
 // --- voice on the dashboard: record in the browser, transcribe on the server

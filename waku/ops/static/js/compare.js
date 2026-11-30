@@ -20,6 +20,30 @@ try {
               // only restore columns that actually finished (drop any stale racing… ones)
               compareState.order = (saved.order || []).filter(s => saved.results && saved.results[s]); }
 } catch(e){}
+// Which model is picked out in the race strip (a "provider:model" spec), and how
+// far the strip is scrolled sideways. Both live here, not in the DOM: render()
+// rebuilds the page every few seconds, which would drop the selection and snap
+// the strip back to its first card.
+let compareSelected = null;
+let compareStripX = 0;
+let compareShown = [];   // specs in the order the cards are drawn, for the chips
+function cmpSel(spec){ return spec && spec === compareSelected ? " sel" : ""; }
+// Runs after a redraw (queued by modelArenaView): put the strip back where it was.
+function restoreCompareStrip(){
+  const el = document.querySelector(".cmp-strip");
+  if (el && compareStripX) el.scrollLeft = compareStripX;
+}
+// Pick a model (from its chip or its mark on the chart): outline its card and
+// bring it into view in the strip.
+function selectCompareModel(spec){
+  compareSelected = spec;
+  editing = false; render();
+  const el = document.querySelector(".cmp-strip");
+  const card = el && el.children[compareShown.indexOf(spec)];
+  if (!card) return;   // on the scoreboard, but not in the race on screen
+  card.scrollIntoView({inline: "center", block: "nearest"});
+  compareStripX = el.scrollLeft;
+}
 function saveCompare(){
   try { localStorage.setItem("waku_compare", JSON.stringify({
     message: compareState.message, order: compareState.order, results: compareState.results})); } catch(e){}
@@ -98,6 +122,7 @@ async function deleteCompareRun(ts){
 function clearCards(){
   if (compareState.running) return;   // don't yank cards mid-race
   compareState.order = []; compareState.results = {}; compareState.raceError = null;
+  compareStripX = 0;
   saveCompare(); editing = false; render();
 }
 // A stored (slimmed) result -> the shape compareCol expects (gate object, tool
@@ -113,6 +138,7 @@ function openCompareRun(idx){
   compareState.order = run.results.map(r => r.spec);
   compareState.results = {}; run.results.forEach(r => { compareState.results[r.spec] = adaptHistResult(r); });
   compareState.message = run.message;
+  compareStripX = 0;
   render();
 }
 
@@ -183,6 +209,7 @@ async function runCompare(){
   compareState.results = {};       // spec -> result, filled as they land
   compareState.raceError = null;
   compareState.grading = null;      // set during the post-race referee pass
+  compareStripX = 0;
   render();
   const R = compareState.results;
   try {
@@ -298,11 +325,15 @@ function compareCol(res){
     return uiCard(`<div class="cmp-h"><span class="mm-prov">${esc(res.provider)}</span> <code>${esc(res.model)}</code>${cutoffTag(res.cutoff)}
       ${uiBadge("error", "bad")}</div>
       ${why?`<div class="meta" style="color:var(--bad)"><b>${esc(why)}</b></div>`:""}
-      <div class="meta" style="opacity:.7">${esc(res.error)}</div>`, {cls: "cmp-col err", size: "sm"});
+      <div class="meta" style="opacity:.7">${esc(res.error)}</div>`, {cls: "cmp-col err" + cmpSel(res.spec), size: "sm"});
   }
-  const tools = (res.tools||[]).map(t => t.tool === "delegate_task"
-    ? `<span class="stage done subagent" title="the loop spawned a pi sub-agent on ${esc(res.model)} to write &amp; run the code">delegate_task → pi · ${esc(res.model)}</span>`
-    : toolChip(t.tool)).join("");
+  // One chip per tool, with how many times it ran: a model that searched
+  // nineteen times used to draw nineteen identical chips.
+  const toolRuns = new Map();
+  for (const t of (res.tools||[])) toolRuns.set(t.tool, (toolRuns.get(t.tool) || 0) + 1);
+  const tools = [...toolRuns].map(([name, n]) => name === "delegate_task"
+    ? `<span class="stage done subagent" title="the loop spawned a pi sub-agent on ${esc(res.model)} to write &amp; run the code">delegate_task → pi · ${esc(res.model)}${n > 1 ? " ×" + n : ""}</span>`
+    : uiBadge("tool · " + esc(name) + (n > 1 ? " ×" + n : ""), "ok", `tool · ${name}${n > 1 ? ", ran " + n + " times" : ""}`)).join("");
   const decision = res.gate ? res.gate.decision : "…";
   const gateBadgeHtml = uiBadge("gate · " + esc(decision), decision === "retrieve" ? "live" : "neutral");
   if (res.streaming){
@@ -313,7 +344,7 @@ function compareCol(res){
       ${tools?`<div class="stages" style="flex-wrap:wrap">${tools}</div>`:""}
       ${res.sub?subPane(res.sub, true):""}
       <div class="meta">${(res.tools||[]).length?"running tools…":"thinking…"} <span class="caret"></span></div>`,
-      {cls: "cmp-col", size: "sm"});
+      {cls: "cmp-col" + cmpSel(res.spec), size: "sm"});
   }
   const c = res.completion;
   const completionBadge = c ? (c.passed
@@ -336,7 +367,7 @@ function compareCol(res){
     </div>
     ${tools?`<div class="stages" style="flex-wrap:wrap">${tools}</div>`:""}
     ${res.sub?subPane(res.sub, false, res.spec):""}
-    ${replyBlock(res)}`, {cls: "cmp-col" + (c ? (c.passed ? " solved" : " failed") : ""), size: "sm"});
+    ${replyBlock(res)}`, {cls: "cmp-col" + (c ? (c.passed ? " solved" : " failed") : "") + cmpSel(res.spec), size: "sm"});
 }
 
 // The Arena runs two races, and they are the same machine with a different
@@ -412,9 +443,25 @@ function modelArenaView(d){
       const r = results[s];
       if (r) return compareCol(r);
       return uiCard(`<div class="cmp-h"><span class="mm-prov">${esc(s.split(":")[0])}</span> <code>${esc(s.split(":").slice(1).join(":"))}</code></div>
-        <div class="meta">racing… <span class="caret"></span></div>`, {cls: "cmp-col", size: "sm"});
+        <div class="meta">racing… <span class="caret"></span></div>`, {cls: "cmp-col" + cmpSel(s), size: "sm"});
     }).join("");
-    grid = `${summary ? `<div class="meta" style="margin:calc(var(--spacing) * 0.5) 0 calc(var(--spacing) * 1.5)">${summary}</div>` : ""}${sortBar}<div class="cmp-grid">${cols}</div>`
+    // One chip per model, in the cards' order: click to bring that card into
+    // view. The dot says where the model is in the race; the words are in the
+    // chip's label for a screen reader and on hover.
+    compareShown = shown;
+    const chipRow = shown.map(s => {
+      const r = results[s];
+      const state = !r ? ["wait", "waiting"] : r.error ? ["bad", "error"] : r.streaming ? ["run", "running"] : ["ok", "done"];
+      const prov = r && r.provider ? r.provider : s.split(":")[0];
+      const model = r && r.model ? r.model : s.split(":").slice(1).join(":");
+      const on = s === compareSelected;
+      return uiButton(`<span class="mm-prov">${esc(prov)}</span> ${esc(model)}<span class="cmp-chip-mark ${state[0]}"></span>`,
+        {level: "secondary", size: "sm", cls: "cmp-chip" + (on ? " on" : ""), onclick: `selectCompareModel('${esc(s)}')`,
+         title: `${prov} ${model} — ${state[1]}`,
+         attrs: `aria-pressed="${on ? "true" : "false"}" aria-label="${esc(`${prov} ${model}, ${state[1]}`)}"`});
+    }).join("");
+    queueMicrotask(restoreCompareStrip);
+    grid = `${summary ? `<div class="meta" style="margin:calc(var(--spacing) * 0.5) 0 calc(var(--spacing) * 1.5)">${summary}</div>` : ""}${sortBar}<div class="cmp-chips" role="group" aria-label="Models in this race">${chipRow}</div><div class="cmp-grid cmp-strip" onscroll="compareStripX=this.scrollLeft">${cols}</div>`
       + (compareState.raceError ? `<div class="meta" style="color:var(--bad)">${esc(compareState.raceError)}</div>` : "");
   }
 
@@ -939,7 +986,7 @@ function costQualityScatter(agg){
     return {a, x: a.total_cost_usd || 0, y};
   }).filter(p => p.y != null && p.x > 0);
   if (pts.length < 2) return "";
-  const W = 640, H = 300, L = 46, R = 150, T = 16, B = 36;
+  const W = 640, H = 180, L = 46, R = 150, T = 10, B = 28;
   const xmax = Math.max(...pts.map(p => p.x)) * 1.08 || 1;
   const px = x => L + (x / xmax) * (W - L - R);
   const py = y => H - B - (y / 10) * (H - T - B);
@@ -948,10 +995,14 @@ function costQualityScatter(agg){
   // One hue, stepped by grade (Memory's chart rule): the colour only ranks, so
   // the label says the number outright — grade (or completion %) and cost.
   const fill = y => y >= 8 ? "var(--chart-1)" : y >= 6 ? "var(--chart-2)" : y >= 4 ? "var(--chart-3)" : "var(--chart-4)";
-  const dots = pts.sort((a,b)=>a.x-b.x).map(p => {
+  // The selected model is drawn last, so its mark sits on top of its neighbours.
+  const isSel = p => p.a.spec === compareSelected;
+  const dots = pts.sort((a,b)=> (isSel(a) - isSel(b)) || a.x-b.x).map(p => {
     const score = useQ ? p.y.toFixed(1) : `${Math.round(p.y * 10)}%`;
-    return `<circle cx="${px(p.x).toFixed(1)}" cy="${py(p.y).toFixed(1)}" r="5" class="sc-dot" style="fill:${fill(p.y)}"/>
-      <text x="${(px(p.x)+9).toFixed(1)}" y="${(py(p.y)+3).toFixed(1)}" class="sc-lbl">${esc(p.a.model)} · ${score} · ${money(p.x)}</text>`;
+    const sel = isSel(p);
+    return `<circle cx="${px(p.x).toFixed(1)}" cy="${py(p.y).toFixed(1)}" r="${sel ? 7.5 : 5}" class="sc-dot${sel ? " sel" : ""}" style="fill:${fill(p.y)}"
+        onclick="selectCompareModel('${esc(p.a.spec)}')"/>
+      <text x="${(px(p.x)+(sel ? 12 : 9)).toFixed(1)}" y="${(py(p.y)+3).toFixed(1)}" class="sc-lbl${sel ? " sel" : ""}">${esc(p.a.model)} · ${score} · ${money(p.x)}</text>`;
   }).join("");
   // Hover the y-axis label to read the criteria (native SVG <title> tooltip).
   const yCriteria = useQ
@@ -972,7 +1023,7 @@ function costQualityScatter(agg){
       <text x="14" y="${(T+(H-B-T)/2).toFixed(0)}" class="sc-tick sc-ylabel" text-anchor="middle" transform="rotate(-90 14 ${(T+(H-B-T)/2).toFixed(0)})">${yLabel} →</text>
       <rect class="sc-yhit" x="0" y="${T}" width="26" height="${H-B-T}" data-tip="${esc(yCriteria)}"
         onmouseenter="showScatterTip(event)" onmousemove="moveScatterTip(event)" onmouseleave="hideScatterTip()"/>
-    </svg>`);
+    </svg>`, {size: "sm", cls: "cmp-chartcard"});
 }
 function compareHistoryHtml(){
   const agg = boardAggregate();
@@ -996,7 +1047,7 @@ function compareHistoryHtml(){
     th("total_tokens_out", "out tok"), th("total_tokens", "total tok"),
     `<span title="list price per million tokens, input / output">rate $/M</span>`, th("total_cost_usd", "total cost")];
   const scoreboard = agg.length ? `
-    <h2 style="margin-top:var(--space-6);display:flex;align-items:center;gap:var(--space-2)">Scoreboard
+    <h2 style="margin-top:var(--space-4);display:flex;align-items:center;gap:var(--space-2)">Scoreboard
       <span class="meta" style="font-weight:400">— totals across ${raceCount} race${raceCount===1?"":"s"}</span>
       ${uiButton("clear all", {level: "tertiary", size: "sm", onclick: "clearCompareHistory()", attrs: `style="margin-left:auto"`})}</h2>
     ${costQualityScatter(agg)}
@@ -1012,12 +1063,12 @@ function compareHistoryHtml(){
       `<span class="meta" style="color:var(--ok)">${money(a.total_cost_usd)}</span>`]))}` : "";
   const recent = hist.length ? `
     <h2 style="margin-top:var(--space-4)">Recent races <span class="meta" style="font-weight:400">— click to reopen</span></h2>
-    ${uiCard(hist.map((run, i) => uiRow(
+    ${uiCard(`<div class="cmp-recent">` + hist.map((run, i) => uiRow(
       esc((run.ts||"").slice(0,16).replace("T"," ")),
       `<code style="word-break:break-all">${esc((run.message||"").slice(0,90))}</code>`,
       `${(run.results||[]).length} models ${uiButton("×", {level: "tertiary", size: "sm", danger: true, title: "delete just this run",
         onclick: `event.stopPropagation(); deleteCompareRun('${esc(run.ts||"")}')`,
         attrs: `aria-label="delete just this run" style="margin-left:var(--space-2)"`})}`,
-      {onclick: `openCompareRun(${i})`})).join(""))}` : "";
+      {onclick: `openCompareRun(${i})`})).join("") + `</div>`)}` : "";
   return scoreboard + recent;
 }

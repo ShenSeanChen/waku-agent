@@ -15,14 +15,20 @@
        display:flex;height:100vh;overflow:hidden}
   /* The rail — Waku Memory's console nav (components/console/console-nav.tsx):
      paper ground, mono uppercase items, a 2px amber rule on the current page.
-     Collapsed it keeps each item's first letter (data-short); the full name
-     stays in aria-label. The dock keeps its drag handle; the rail does not. */
+     Folded it leaves the page and opens as a drawer (spec 048); every link
+     keeps its full name in aria-label. The dock keeps its drag handle; the rail does not. */
   .resizer{flex-shrink:0;width:5px;height:100vh;cursor:col-resize;background:transparent}
   .resizer:hover,body.resizing .resizer{background:var(--surface-raised)}
   body.resizing{cursor:col-resize;user-select:none}
   .rail{width:196px;flex-shrink:0;height:100vh;overflow-y:auto;display:flex;flex-direction:column;
         background:var(--surface-paper);border-right:var(--rule-width) solid var(--rule)}
-  .rail.collapsed{width:56px}
+  /* One menu button, left of the page title, shows or hides the rail (spec
+     048). Hidden, it is off the page. It used to fold to a 56px column of
+     first letters, and sixteen pages share nine letters. Below 768px "shown"
+     is a drawer over the page (.open), with a scrim behind it. */
+  .rail.collapsed{display:none}
+  .nav-scrim{display:none;position:fixed;inset:0;z-index:var(--z-scrim);background:var(--scrim)}
+  #nav-open{align-self:center;padding:var(--spacing)}
   .r-top{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-4) var(--space-3);
          border-bottom:var(--rule-width) solid var(--rule);margin-bottom:var(--space-2)}
   /* The mark is a mask, not an <img>: an <img> of waku-mark.svg would follow
@@ -33,9 +39,6 @@
     -webkit-mask:url(/static/waku-mark.svg) center/contain no-repeat;
     mask:url(/static/waku-mark.svg) center/contain no-repeat}
   .r-name{font-family:var(--face-mono);font-size:var(--text-xs);font-weight:var(--font-weight-medium);letter-spacing:var(--tracking-label)}
-  .r-chev{margin-left:auto;background:transparent;border:var(--rule-width) solid transparent;color:var(--text-muted);
-          cursor:pointer;padding:var(--space-2);font-size:var(--text-base);line-height:1}
-  .r-chev:hover{color:var(--text-ink)}
   /* The group labels stay (13 items, where Memory has 5), faint and ruleless
      so they read as captions, not as rows. */
   .r-grp{font-family:var(--face-mono);font-size:var(--text-xs);letter-spacing:var(--tracking-label);text-transform:uppercase;
@@ -62,13 +65,6 @@
   #theme-toggle{margin-left:auto;display:inline-flex;background:transparent;border:var(--rule-width) solid transparent;
                 color:var(--text-muted);cursor:pointer;padding:var(--space-2)}
   #theme-toggle:hover{color:var(--text-ink)}
-  .rail.collapsed .r-name,.rail.collapsed .r-grp,.rail.collapsed .lbl,.rail.collapsed .n,.rail.collapsed .r-gh{display:none}
-  .rail.collapsed .r-top{flex-direction:column}
-  .rail.collapsed .r-chev{margin:0}
-  .rail.collapsed > a{justify-content:center;padding-left:0;padding-right:0}
-  .rail.collapsed > a::before{content:attr(data-short)}
-  .rail.collapsed .r-bottom{justify-content:center}
-  .rail.collapsed #theme-toggle{margin:0}
   main{flex:1;min-width:0;height:100vh;overflow-y:auto;padding:0 var(--space-8) var(--space-8)}
   .pagehead{position:sticky;top:0;z-index:6;background:var(--surface-bg);padding:var(--space-6) 0 var(--space-2);
             border-bottom:1px solid var(--rule);margin-bottom:var(--space-4)}
@@ -400,6 +396,9 @@
      the row still fits at 360px (a phone) with the chip down to its dot. */
   @media (max-width:400px){ body.embed .sesshead .btn{padding-inline:var(--space-3)} }
   .modelchip:hover{border-color:var(--accent)}
+  /* the Thinking switch beside the chip, shown for a local model only */
+  .thinksw{display:inline-flex;align-items:center;gap:var(--space-2);flex:none;font-size:var(--text-xs);color:var(--text-muted)}
+  .thinksw[hidden]{display:none}
   .modelchip .mc-dot{width:6px;height:6px;border-radius:var(--shape-circle);background:var(--ok);flex-shrink:0}
   .modelchip .mc-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
                       font-family:var(--face-mono);font-size:var(--text-xs)}
@@ -466,7 +465,9 @@
   
   
   
-  .fld{display:flex;flex-direction:column;gap:var(--spacing);margin-bottom:var(--space-3);font-size:var(--text-xs);color:var(--text-muted)}
+  /* A label sits 8 above its field and the next field 24 below: Waku
+     Memory's 1:3, so a label reads as naming the field under it. */
+  .fld{display:flex;flex-direction:column;gap:var(--space-2);margin-bottom:var(--space-6);font-size:var(--text-xs);color:var(--text-muted)}
   .fld input{background:transparent;border:var(--rule-width) solid var(--input);border-radius:var(--radius);padding:var(--space-2) var(--space-3);
           color:var(--text-ink);font-size:var(--text-sm);outline:none}
   .fld input:focus{border-color:var(--accent)}
@@ -501,7 +502,7 @@
      (wireChrome in main.js), so dragging can never squeeze the page. */
   #dock{width:clamp(260px, var(--dock-w,380px), calc(100vw - var(--rail-w,196px) - 5px - var(--main-min)));flex-shrink:0;border-left:1px solid var(--rule);
         height:100vh;display:flex;flex-direction:column;background:var(--surface-paper);padding:0 var(--space-3)}
-  body:has(.rail.collapsed){--rail-w:56px}
+  body:has(.rail.collapsed){--rail-w:0px}
   /* gateway source tags (which channel a message came in through) */
   .gwtag{font-family:var(--face-mono);font-size:var(--text-xs);font-weight:var(--font-weight-medium);text-transform:uppercase;letter-spacing:var(--tracking-label);
          padding:calc(var(--spacing) * 0.5) calc(var(--spacing) * 1.5);border-radius:var(--shape-chip);vertical-align:middle;margin-left:calc(var(--spacing) * 1.5);
@@ -773,8 +774,16 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 
 
 
-.connection-fields{margin-top:var(--space-4)}
-.conn-field{margin-bottom:var(--space-3)}
+/* "No Slack app yet?" in a connection's dialog: one line, a copy button and
+   the prompt itself, folded. */
+.conn-setup-prompt{margin-top:var(--space-4);padding:var(--space-3);border:var(--rule-width) solid var(--rule);border-radius:var(--radius);font-size:var(--text-sm)}
+.conn-setup-prompt-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-3)}
+.conn-setup-prompt-head .btn{flex:none}
+.conn-setup-prompt summary{margin-top:var(--space-2);color:var(--text-muted);font-size:var(--text-xs);cursor:pointer}
+.conn-setup-prompt pre{margin-top:var(--space-2);max-height:40vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;
+  font-family:var(--face-mono);font-size:var(--text-xs);line-height:var(--leading-normal);color:var(--text-muted)}
+.connection-fields{margin-top:var(--space-6)}
+.conn-field{margin-bottom:var(--space-6)}
 .conn-field .fld{margin-bottom:0}
 .conn-field-help{margin-top:var(--spacing);color:var(--text-faint);font-size:var(--text-xs);line-height:var(--leading-normal)}
 .conn-check{display:flex;align-items:center;gap:var(--space-2);color:var(--text-muted);font-size:var(--text-xs);
@@ -855,18 +864,14 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
          padding:calc(var(--spacing) * 0.5) var(--space-2);border-radius:var(--shape-chip)}
 .ma-q{font-size:var(--text-xs);color:var(--text-ink);margin-top:var(--spacing);line-height:var(--leading-normal);max-width:210px}
 
-/* Below 768 the rail becomes a row across the top (Memory's ConsoleTopNav):
-   the current page stays readable without opening anything. The row scrolls
-   sideways; the theme toggle stays pinned at its right end. */
+/* Below 768 there is no room for a rail beside the page, so the menu button
+   opens it as a drawer over the page (spec 048). It was a row of every page
+   across the top, which scrolled sideways. */
 @media (max-width:767px){
-  body{flex-direction:column;height:auto;min-height:100vh;overflow:auto}
-  .rail{width:auto;height:auto;flex-direction:row;align-items:center;overflow-x:auto;
-        border-right:none;border-bottom:var(--rule-width) solid var(--rule)}
-  .r-top{border-bottom:none;margin:0;padding:var(--space-3)}
-  .r-chev,.r-grp,.rail .n,.r-gh{display:none}
-  .rail > a{flex-shrink:0;border-left:none;border-bottom:2px solid transparent;margin:0;padding:var(--space-2) var(--space-3)}
-  .rail > a.on{border-bottom-color:var(--accent);background:transparent}
-  .r-bottom{margin-top:0;margin-left:auto;border-top:none;position:sticky;right:0;background:var(--surface-paper)}
+  body{flex-direction:column;height:auto;min-height:100vh;overflow:auto;--rail-w:0px}
+  .rail:not(.open){display:none}
+  .rail.open{display:flex;position:fixed;top:0;bottom:0;left:0;width:240px;max-width:85vw;height:auto;z-index:var(--z-dialog)}
+  body:has(.rail.open) .nav-scrim{display:block}
   main{height:auto;padding:0 var(--space-4) var(--space-8)}
   /* The dock opens over the page (from its reopen button) rather than being
      pushed below a long view; it starts closed below 1180px (render.js). */
@@ -929,13 +934,15 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
    the top of this file wipes it, which left every dialog in the top-left
    corner. */
 dialog.dialog{margin:auto;background:var(--surface-raised);color:var(--text-ink);border:var(--rule-width) solid var(--rule);
-              border-radius:var(--radius);padding:0;width:min(var(--measure-narrow), 92vw);
+              border-radius:var(--radius);padding:0;width:min(var(--dialog), 92vw);
               max-height:calc(100dvh - var(--space-8) * 2);overflow:auto}
 dialog.dialog.dialog-wide{width:min(var(--dialog-wide), 92vw)}
 .dialog-in{padding:var(--space-8)}
 dialog.dialog::backdrop{background:var(--scrim);backdrop-filter:blur(var(--scrim-blur))}
 .dialog-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:var(--space-2);border-top:var(--rule-width) solid var(--rule);
-             margin-top:var(--space-4);padding-top:var(--space-4)}
+             margin-top:var(--space-6);padding-top:var(--space-4)}
+/* A dialog's header, body and footer sit 24 apart, as far as two fields. */
+.dialog-head{margin-bottom:var(--space-6)}
 /* The retrieval gate (render.js gateSplit): two figures over a thin bar in
    the chart ramp — the same figure style as the stat band. */
 .gate-figs{display:flex;align-items:flex-end;gap:var(--space-8);margin-bottom:var(--space-3)}
@@ -1175,3 +1182,377 @@ main h3{font-family:var(--face-mono);font-size:var(--text-xs);color:var(--text-f
 .btn-tertiary.btn-sm.obs-chip{padding:0}
 .obs-notes{margin:0 0 var(--space-2);overflow-wrap:anywhere}
 .btn.obs-judge{white-space:normal;text-align:left;line-height:var(--leading-snug)}
+
+/* ── The Model page (spec 046, js/model.js) ───────────────────────────────────
+   Three tabs: the file, press Enter, where it lives. Everything is prefixed
+   mw- so it cannot meet another view's class. The amber accent marks the one
+   thing to look at: the selected table, the lit station, the chosen piece. */
+/* With no local model the page is the notice alone: no tabs, picker or empty panes. */
+.mw.mw-empty .mw-top,.mw.mw-empty .mw-pane{display:none}
+.mw-none-step{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin-top:var(--space-2)}
+.mw-top{display:flex;align-items:flex-end;gap:var(--space-4);flex-wrap:wrap}
+.mw-top .tabs{flex:1}
+.mw-pick{display:flex;align-items:center;gap:var(--space-2);margin-bottom:var(--space-4)}
+.mw .lbl-mono{font-family:var(--face-mono);font-size:var(--text-xs);letter-spacing:var(--tracking-label);text-transform:uppercase;color:var(--text-muted)}
+.mw-pane{display:none}
+.mw-pane.on{display:block}
+.mw-soft{color:var(--text-muted);font-size:var(--text-sm)}
+.mw-foot{margin:var(--space-4) 0 0}
+.mw-grow{flex:1}
+.mw-right{margin-left:auto}
+.mw-ic{fill:none;stroke:var(--text-ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;width:24px;height:24px;flex:none}
+.mw small{font-size:var(--text-sm);font-weight:var(--font-weight-normal);color:var(--text-muted);margin-left:var(--spacing)}
+
+/* 1. the file */
+.mw-facts{display:flex;flex-wrap:wrap;gap:var(--space-4) var(--space-8);padding:0 0 var(--space-4);border-bottom:var(--rule-width) solid var(--rule);margin-bottom:var(--space-4)}
+.mw-fact b{display:block;font-family:var(--face-mono);font-size:var(--text-xl);font-weight:var(--font-weight-medium);line-height:var(--leading-tight);white-space:nowrap}
+.mw-fact span{font-size:var(--text-sm);color:var(--text-muted)}
+.mw-hint{font-size:var(--text-sm);color:var(--text-muted);margin:var(--space-2) 0}
+.mw-maprow{display:flex;align-items:stretch;gap:var(--space-2);margin:var(--space-2) 0 var(--space-4)}
+.mw-map-arr{align-self:center}
+.mw-end{flex:none;width:150px;display:flex;flex-direction:column;justify-content:center;gap:var(--spacing);padding:var(--space-3);border:var(--rule-width) solid var(--rule-hard);border-radius:var(--radius);background:var(--surface-paper);color:var(--text-ink);cursor:pointer;text-align:left}
+.mw-end b{font-size:var(--text-base);font-weight:var(--font-weight-medium)}
+.mw-end span{font-size:var(--text-sm);color:var(--text-muted)}
+.mw-end:hover,.mw-card:hover{border-color:var(--accent)}
+/* Selected is an amber edge on the normal surface, as the Overview picture
+   marks its focus box. Amber is an accent here, never a slab. */
+.mw-end.on,.mw-card.on{background:var(--accent-tint);border-color:var(--accent);outline:1px solid var(--accent)}
+.mw-mid{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--space-2)}
+.mw-blks{display:flex;gap:calc(var(--spacing) * 0.5);height:44px}
+.mw-blk-ends{display:flex;justify-content:space-between;gap:var(--space-3);font-family:var(--face-mono);font-size:var(--text-xs);color:var(--text-faint)}
+.mw-blk-ends .mw-soft{font-family:var(--face-sans);text-align:center}
+.mw-blk{flex:1;min-width:0;padding:0;font-family:var(--face-mono);font-size:var(--text-xs);color:var(--text-ink);overflow:hidden;border:var(--rule-width) solid var(--rule-hard);border-radius:var(--radius);background:var(--surface-paper);cursor:pointer}
+.mw-blk:hover{border-color:var(--accent);background:var(--surface-raised)}
+.mw-blk.on{background:var(--accent-tint);border-color:var(--accent);outline:1px solid var(--accent)}
+.mw-block h3{font-size:var(--text-lg);font-weight:var(--font-weight-medium);margin:0 0 var(--space-2)}
+.mw-steps{display:grid;grid-template-columns:minmax(0,4fr) auto minmax(0,3fr);gap:var(--space-3);align-items:start}
+@container (max-width:1000px){.mw-steps{grid-template-columns:minmax(0,1fr)}.mw-steps>.mw-map-arr{display:none}}
+.mw-step{min-width:0;margin-bottom:var(--space-2)}
+.mw-step-h{display:flex;align-items:baseline;gap:var(--space-2);flex-wrap:wrap;margin-bottom:var(--space-2)}
+.mw-step-h b{font-size:var(--text-base);font-weight:var(--font-weight-medium)}
+.mw-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:var(--space-2)}
+.mw-card{max-width:220px;display:flex;flex-direction:column;border:var(--rule-width) solid var(--rule);border-radius:var(--radius);background:var(--surface-paper);min-width:0}
+.mw-card-b{display:flex;flex-direction:column;gap:0;padding:var(--space-2) var(--space-3);border:0;background:none;color:var(--text-ink);cursor:pointer;text-align:left;min-width:0}
+.mw-card-b b{font-size:var(--text-base);font-weight:var(--font-weight-medium)}
+.mw-card-b span{font-size:var(--text-sm);color:var(--text-muted)}
+.mw-card-x,.mw-chipb{border:0;background:none;color:var(--text-faint);cursor:pointer;font-family:var(--face-mono);font-size:var(--text-xs);text-align:left;padding:0 var(--space-3) var(--space-2)}
+.mw-chipb{padding:0;text-decoration:underline}
+.mw-card-x:hover,.mw-chipb:hover{color:var(--text-ink)}
+.mw-card-x.on,.mw-chipb.on{color:var(--accent-fg);font-weight:var(--font-weight-medium)}
+.mw-panel{margin-top:var(--space-4);padding-top:var(--space-4);border-top:var(--rule-width) solid var(--rule)}
+.mw-all{margin-top:var(--space-4);border-top:var(--rule-width) solid var(--rule);padding-top:var(--space-3)}
+.mw-all>summary{cursor:pointer;font-size:var(--text-base);font-weight:var(--font-weight-medium)}
+.mw-all input{width:100%;max-width:420px;margin-top:var(--space-3)}
+@container (max-width:700px){.mw-maprow{flex-direction:column}.mw-end{width:auto}.mw-map-arr{display:none}}
+.mw-list{max-height:62vh;overflow-y:auto}
+.mw-list details{border-top:var(--rule-width) solid var(--rule)}
+.mw-list summary{cursor:pointer;padding:var(--space-2);font-weight:var(--font-weight-medium);font-size:var(--text-sm);display:flex;gap:var(--space-2);align-items:baseline;list-style:none}
+.mw-list summary::-webkit-details-marker{display:none}
+.mw-meta{margin-left:auto;font-family:var(--face-mono);font-size:var(--text-xs);font-weight:var(--font-weight-normal);color:var(--text-muted)}
+.mw-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 var(--space-2);padding:var(--spacing) var(--space-2) var(--space-2) var(--space-4);border:0;border-radius:var(--radius);background:none;width:100%;text-align:left;cursor:pointer;color:var(--text-ink)}
+.mw-row:hover{background:var(--surface-raised)}
+.mw-row.on{background:var(--accent-tint);outline:1px solid var(--accent)}
+.mw-row .nm{font-family:var(--face-mono);font-size:var(--text-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-row.on .nm{font-weight:var(--font-weight-medium)}
+.mw-row .ct,.mw-row .sh{font-family:var(--face-mono);font-size:var(--text-xs)}
+.mw-row .bar{grid-column:1 / -1;height:3px;background:var(--rule);border-radius:var(--radius);margin-top:var(--spacing)}
+.mw-row .bar i{display:block;height:100%;min-width:2px;background:var(--text-muted);border-radius:var(--radius)}
+.mw-row.on .bar i{background:var(--accent)}
+.mw-tname{font-family:var(--face-mono);font-size:var(--text-lg);font-weight:var(--font-weight-medium);margin:0}
+.mw-desc{font-size:var(--text-base);margin:var(--spacing) 0}
+.mw-shape{font-family:var(--face-mono);font-size:var(--text-sm)}
+.mw-bar2{display:flex;align-items:center;gap:var(--space-3);margin:var(--space-3) 0 var(--space-2);flex-wrap:wrap}
+.mw-toggle{display:inline-flex;align-items:center;gap:var(--space-2);cursor:pointer;font-size:var(--text-sm)}
+.mw-legend{margin-left:auto;display:flex;align-items:center;gap:var(--space-2);font-family:var(--face-mono);font-size:var(--text-xs);color:var(--text-muted)}
+.mw-legend i{display:inline-block;width:120px;height:10px;border-radius:var(--radius);border:var(--rule-width) solid var(--rule)}
+.mw-legend i.codes{background:linear-gradient(90deg,color-mix(in srgb,var(--text-ink) 4%,transparent),color-mix(in srgb,var(--text-ink) 84%,transparent))}
+.mw-legend i.signs{background:linear-gradient(90deg,color-mix(in srgb,var(--kind-search) 90%,transparent),color-mix(in srgb,var(--kind-search) 6%,transparent) 50%,color-mix(in srgb,var(--bad) 6%,transparent) 50%,color-mix(in srgb,var(--bad) 90%,transparent))}
+.mw-grid-wrap{overflow-x:auto}
+.mw-grid{border-collapse:separate;border-spacing:2px;width:100%;table-layout:fixed;min-width:820px}
+.mw-grid td,.mw-grid th{font-family:var(--face-mono);font-size:var(--text-xs);font-variant-numeric:tabular-nums;font-weight:var(--font-weight-normal);height:24px;text-align:right;padding:0 var(--spacing);border-radius:var(--radius);white-space:nowrap;overflow:hidden}
+.mw-grid th{color:var(--text-muted);height:16px}
+.mw-grid th.r{width:64px;white-space:nowrap}
+.mw-grid.codes td{text-align:center}
+.mw-meaning{font-size:var(--text-lg);line-height:var(--leading-snug);margin:var(--space-3) 0 var(--spacing)}
+.mw-meaning b{font-family:var(--face-mono);font-weight:var(--font-weight-medium)}
+.mw-vocab{margin-top:var(--space-4);border-top:var(--rule-width) solid var(--rule);padding-top:var(--space-3)}
+.mw-vocab-head{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
+.mw-vocab>summary{cursor:pointer;font-size:var(--text-base);font-weight:var(--font-weight-medium)}
+.mw-vocab[open]>summary{margin-bottom:var(--space-2)}
+
+.mw-vocab input{width:96px}
+.mw-tokens{display:flex;flex-wrap:wrap;gap:var(--spacing);margin-top:var(--space-2)}
+.mw-tok{font-family:var(--face-mono);font-size:var(--text-xs);background:var(--surface-paper);border:var(--rule-width) solid var(--rule);border-radius:var(--radius);padding:0 var(--space-2);white-space:pre}
+.mw-tok i{font-style:normal;color:var(--text-faint);margin-right:var(--spacing)}
+
+/* 2. press Enter */
+.mw-prompt{display:flex;gap:var(--space-3);margin-bottom:var(--space-3)}
+.mw-prompt input{flex:1;min-width:0;font-family:var(--face-mono);font-size:var(--text-lg);background:transparent;
+  border:var(--rule-width) solid var(--input);border-radius:var(--radius);padding:var(--space-2) var(--space-3);color:var(--text-ink);outline:none}
+.mw-prompt input:focus{border-color:var(--accent)}
+.mw{container-type:inline-size}
+.mw-stations{display:grid;grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr) 20px minmax(0,1fr) 20px minmax(0,2.1fr) 20px minmax(0,1.1fr);grid-template-rows:260px auto;padding-bottom:var(--space-3)}
+@container (max-width:1000px){.mw-st>header .mw-ic,.mw-st>header .mw-soft{display:none}}
+.mw-st{background:var(--surface-paper);border:var(--rule-width) solid var(--rule);border-radius:var(--radius);padding:var(--space-3);display:grid;grid-template-rows:auto minmax(0,1fr);min-width:0;min-height:0;cursor:pointer;outline:2px solid transparent;transition:outline-color var(--motion-fast),border-color var(--motion-fast)}
+.mw-st.lit{border-color:var(--accent);outline-color:var(--accent)}
+.mw-st>header{display:flex;align-items:center;gap:var(--space-2);min-width:0;overflow:hidden;white-space:nowrap}
+.mw-st h4{font-family:var(--face-mono);font-size:var(--text-xs);font-weight:var(--font-weight-medium);letter-spacing:var(--tracking-label);text-transform:uppercase;margin:0;white-space:nowrap}
+.mw-body{display:grid;place-items:center;align-content:center;gap:var(--space-2);min-height:0;min-width:0;text-align:center}
+.mw-arr{display:grid;place-items:center}
+.mw-arr .mw-ic{width:18px;height:18px}
+.mw-big{font-family:var(--face-mono);font-size:var(--text-2xl);font-weight:var(--font-weight-medium);line-height:1}
+.mw-s-text{font-family:var(--face-mono);font-size:var(--text-sm);border-left:2px solid var(--text-ink);padding:var(--spacing) 0 var(--spacing) var(--space-2);text-align:left;max-height:100%;overflow:hidden;word-break:break-word;justify-self:stretch}
+.mw-sq{display:flex;flex-wrap:wrap;gap:var(--spacing);justify-content:center}
+.mw-sq i{width:10px;height:10px;border:1.5px solid var(--text-ink);border-radius:var(--radius)}
+.mw-stack{height:100%;max-height:180px;width:auto;max-width:100%}
+.mw-stack rect{fill:none;stroke:var(--text-ink);stroke-width:1.5}
+@keyframes mw-sweep{0%,100%{fill:transparent}30%{fill:var(--accent)}}
+@keyframes mw-glow{0%,100%{outline-color:transparent}50%{outline-color:var(--accent);border-color:var(--accent)}}
+@keyframes mw-pop{0%{transform:scale(.6);opacity:0}70%{transform:scale(1.08);opacity:1}100%{transform:scale(1)}}
+@keyframes mw-march{to{stroke-dashoffset:-32}}
+.mw-stations.tick .mw-stack rect{animation:mw-sweep calc(var(--mw-per, 8ms) * 8) linear both;animation-delay:calc(var(--i) * var(--mw-per, 8ms))}
+.mw-stations.busy .mw-stack rect{animation:mw-sweep .45s linear infinite;animation-delay:calc(var(--i) * 12ms)}
+.mw-stations.busy .mw-st{animation:mw-glow .5s linear infinite}
+.mw-cands{display:grid;gap:var(--space-2);width:100%;align-self:center}
+.mw-cand{display:grid;grid-template-columns:minmax(64px,1fr) minmax(0,1.2fr) 58px;gap:var(--space-2);align-items:center}
+.mw-cand .t{font-family:var(--face-mono);font-size:var(--text-base);border:var(--rule-width) solid var(--rule);border-radius:var(--radius);padding:var(--spacing) var(--space-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;background:var(--surface-bg)}
+.mw-cand .t.hex{font-size:var(--text-xs);color:var(--text-muted)}
+.mw-cand .track{height:18px;border-radius:var(--radius);background:var(--surface-raised);overflow:hidden}
+.mw-cand .track i{display:block;height:100%;min-width:3px;background:var(--text-muted);border-radius:var(--radius);transition:width var(--motion-fast)}
+.mw-cand .p{font-family:var(--face-mono);font-size:var(--text-sm);font-weight:var(--font-weight-medium);text-align:right;white-space:nowrap}
+.mw-cand.pick .t{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:var(--font-weight-medium)}
+.mw-cand.pick .track i{background:var(--accent)}
+.mw-cand.empty .t,.mw-cand.empty .p{color:var(--text-quiet)}
+.mw-chosen{font-family:var(--face-mono);font-size:var(--text-xl);font-weight:var(--font-weight-medium);background:var(--accent);color:var(--accent-ink);border-radius:var(--radius);padding:var(--space-2) var(--space-3);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-chosen.long{font-size:var(--text-base)}
+.mw-chosen.in{animation:mw-pop .25s both}
+.mw-chosen.none{background:none;color:var(--text-quiet);border:var(--rule-width) dashed var(--rule)}
+.mw-chosen-p{font-family:var(--face-mono);font-size:var(--text-base);font-weight:var(--font-weight-medium)}
+.mw-loop{grid-column:3 / 10;width:88%;justify-self:center;height:22px;border:1.5px solid var(--text-ink);border-top:0;border-radius:0 0 var(--radius) var(--radius);position:relative}
+.mw-loop span{position:absolute;left:50%;bottom:-10px;transform:translateX(-50%);background:var(--surface-bg);padding:0 var(--space-3);font-size:var(--text-sm);font-style:italic;white-space:nowrap}
+.mw-caps{margin:var(--space-2) 0 var(--space-3);padding:0 0 0 var(--space-6);display:grid;gap:var(--spacing)}
+.mw-caps li{border-left:2px solid transparent;font-size:var(--text-base);line-height:var(--leading-snug);color:var(--text-faint);padding:var(--spacing) var(--space-2);border-radius:var(--radius);transition:background var(--motion-fast),color var(--motion-fast)}
+.mw-caps li.on{color:var(--text-ink);background:var(--accent-tint);border-left-color:var(--accent)}
+.mw-caps b{font-family:var(--face-mono);font-weight:var(--font-weight-medium)}
+.mw-answer{background:var(--surface-paper);border:var(--rule-width) solid var(--rule);border-radius:var(--radius);padding:var(--space-3) var(--space-4);height:110px;overflow-y:auto;font-family:var(--face-mono);font-size:var(--text-base);line-height:var(--leading-normal);white-space:pre-wrap;word-break:break-word}
+.mw-answer .pr{color:var(--text-faint)}
+.mw-answer .who{display:inline-block;width:132px;font-size:var(--text-xs);letter-spacing:var(--tracking-label);text-transform:uppercase;color:var(--text-faint)}
+.mw-caps-l{margin-top:var(--space-6)}
+.mw-answer .cur{background:var(--accent);color:var(--accent-ink);border-radius:var(--radius)}
+.mw-answer .ws{color:var(--text-quiet)}
+.mw-ctl{display:flex;align-items:center;gap:var(--space-2);margin:var(--space-3) 0;flex-wrap:wrap}
+.mw-ctl .btn.on{background:var(--surface-sunk);border-color:var(--rule-hard)}
+.mw-ctl input[type=range]{flex:1;min-width:120px;accent-color:var(--text-ink)}
+.mw-pos{font-family:var(--face-mono);font-size:var(--text-sm);min-width:72px;text-align:right}
+.mw-counters{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:var(--space-4)}
+.mw-counters>div{border-top:var(--rule-width) solid var(--rule-hard);padding-top:var(--space-2)}
+.mw-counters b{display:block;font-family:var(--face-mono);font-size:var(--text-xl);font-weight:var(--font-weight-medium);line-height:var(--leading-tight);white-space:nowrap}
+.mw-counters span{font-size:var(--text-sm);color:var(--text-muted)}
+
+/* where the model is now: one line at the top of Run */
+.mw-status{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;margin-bottom:var(--space-4);padding:var(--space-2) var(--space-3);border:var(--rule-width) solid var(--rule);border-radius:var(--radius);background:var(--surface-paper)}
+.mw-status-t{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:var(--spacing) var(--space-4);font-family:var(--face-mono);font-size:var(--text-sm)}
+.mw-status-t b{font-weight:var(--font-weight-medium)}
+.mw-status-t span{color:var(--text-muted)}
+.mw-status .mw-membar{flex:2;min-width:160px;height:16px;border:var(--rule-width) solid var(--rule-hard);border-radius:var(--radius);overflow:hidden;background:repeating-linear-gradient(90deg,transparent 0 calc(6.25% - 1px),var(--rule) calc(6.25% - 1px) 6.25%)}
+.mw-membar i{display:block;height:100%;width:0;background:var(--accent);transition:width var(--motion-fast)}
+.mw-status-r{font-family:var(--face-mono);font-size:var(--text-xs);color:var(--text-muted)}
+/* the Models page's line of model files, each with a "Look inside" */
+.mw-inside{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin:var(--space-3) 0 0}
+
+/* The sidebar hides from a button inside it. The menu button beside the page
+   title only shows while the sidebar is hidden (wide windows). */
+.r-top .nav-close{margin-left:auto;padding:var(--spacing)}
+@media (min-width:768px){ .rail:not(.collapsed) ~ main #nav-open{display:none} }
+.r-bottom .r-gh-mark{display:inline-flex;align-items:center}
+.r-bottom .r-gh-mark svg{display:block}
+/* Run settings: speed, thinking, then Run. One row, wraps when narrow. */
+.mw-set{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3) var(--space-6);margin-bottom:var(--space-3)}
+.mw-set-g{display:flex;align-items:center;gap:var(--space-2);min-width:0}
+.mw-set-run{display:flex;gap:var(--space-2);margin-left:auto}
+.mw-seg{display:inline-flex;border:var(--rule-width) solid var(--input);border-radius:var(--radius);overflow:hidden}
+.mw-seg button{appearance:none;background:transparent;border:0;color:var(--text-faint);cursor:pointer;
+  font-family:var(--face-mono);font-size:var(--text-xs);letter-spacing:var(--tracking-label);text-transform:uppercase;padding:var(--space-2) var(--space-3);line-height:var(--leading-tight)}
+.mw-seg button+button{border-left:var(--rule-width) solid var(--input)}
+.mw-seg button.on{background:var(--surface-raised);color:var(--text-ink)}
+.mw-seg button:focus-visible{outline:var(--focus-ring-width) solid var(--accent);outline-offset:-2px}
+.mw-sw{appearance:none;position:relative;width:34px;height:20px;flex:none;padding:0;border-radius:var(--shape-pill);cursor:pointer;
+  border:var(--rule-width) solid var(--input);background:transparent;transition:background var(--motion-fast)}
+.mw-sw i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:var(--shape-circle);background:var(--text-faint);transition:transform var(--motion-fast),background var(--motion-fast)}
+.mw-sw[aria-checked="true"]{background:var(--accent);border-color:var(--accent)}
+.mw-sw[aria-checked="true"] i{transform:translateX(14px);background:var(--surface-paper)}
+.mw-sw:disabled{cursor:not-allowed;border-style:dashed}
+.mw-sw:focus-visible{outline:var(--focus-ring-width) solid var(--accent);outline-offset:var(--focus-ring-offset)}
+.mw-ollama{display:inline-flex;align-items:center;gap:var(--space-2)}
+/* sidebar footer: GitHub and its stars on the left, theme on the right */
+.r-bottom .r-gh-mark{gap:var(--space-2)}
+.r-bottom .r-stars{color:var(--text-faint)}
+.r-bottom #theme-toggle{margin-left:auto}
+/* The chat button, closed: the bird's head in a circle, as on waku.one. */
+#dock-reopen{width:58px;height:58px;padding:0;border-radius:var(--shape-circle);overflow:hidden;cursor:pointer;
+  background:var(--surface-raised);border:var(--rule-width) solid var(--input)}
+#dock-reopen:hover,#dock-reopen:focus-visible{border-color:var(--accent);outline:none}
+.dock-mark{position:absolute;left:-32.5%;top:19.4%;width:157.6%;height:157.6%;background:var(--text-ink);
+  transform-origin:54% 22.65%;transform:rotate(-20deg);
+  -webkit-mask:url(/static/waku-mark.svg) center/contain no-repeat;mask:url(/static/waku-mark.svg) center/contain no-repeat}
+/* Model race: the list of recent races scrolls inside its card. */
+.cmp-recent{max-height:260px;overflow-y:auto}
+/* The gap between a table's corner and its far edge. */
+.mw-grid td.mw-gap,.mw-grid th.mw-gap{background:transparent;color:var(--text-faint);text-align:center;letter-spacing:0}
+.mw-grid thead td.mw-gap{width:28px}
+/* the Models page's row of models one press installs */
+.mw-install{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin:var(--space-3) 0 0}
+/* Model race: the cards are one strip that scrolls sideways, so a race of
+   seventeen models is one row and the scoreboard stays where it was. cmp-strip
+   is only on the model race's grid; the graph page's .cmp-grid still wraps. */
+.cmp-grid.cmp-strip{display:flex;flex-wrap:nowrap;align-items:flex-start;overflow-x:auto;overscroll-behavior-x:contain;
+  scroll-snap-type:x proximity;margin-top:var(--space-2);padding-bottom:var(--space-2)}
+.cmp-strip > .cmp-col{flex:0 0 360px;width:360px;max-width:86vw;max-height:480px;margin-bottom:0;
+  display:flex;flex-direction:column;scroll-snap-align:center}
+.cmp-strip > .cmp-col .card-body{flex:1 1 auto;min-height:0;overflow-y:auto}
+/* An open reply scrolls inside its card and gives way before the card grows. */
+.cmp-strip .cmp-reply{min-height:80px}
+.cmp-strip > .cmp-col.sel{border-color:var(--accent);outline:var(--focus-ring-width) solid var(--accent);
+  outline-offset:calc(var(--focus-ring-width) * -1)}
+/* One chip per model above the strip; the pressed one is the selected card. */
+.cmp-chips{display:flex;flex-wrap:wrap;gap:var(--spacing);margin-top:var(--space-2)}
+.cmp-chip{text-transform:none;letter-spacing:0;gap:var(--spacing);padding:var(--spacing) var(--space-2)}
+.cmp-chip.on{background:var(--surface-raised);color:var(--text-ink);border-color:var(--accent)}
+.cmp-chip .mm-prov{color:var(--text-faint);text-transform:uppercase;letter-spacing:var(--tracking-label)}
+.cmp-chip-mark{display:inline-block;width:6px;height:6px;border-radius:var(--shape-circle);background:var(--rule-hard)}
+.cmp-chip-mark.run{background:var(--accent)}
+.cmp-chip-mark.ok{background:var(--ok)}
+.cmp-chip-mark.bad{background:var(--bad)}
+/* The scoreboard chart: a mark is a way to pick its model, and the picked one is ringed. */
+.cmp-chartcard{margin-bottom:var(--space-2)}
+.scatter .sc-dot{cursor:pointer}
+.scatter .sc-dot.sel{stroke:var(--text-ink);stroke-width:2}
+.scatter .sc-lbl.sel{fill:var(--text-ink)}
+/* sidebar footer, one row: GitHub and stars, the two phone apps, theme. */
+.r-bottom{flex-wrap:nowrap}
+.r-bottom .r-gh{padding:var(--space-2) var(--spacing)}
+.r-bottom .r-gh-mark{gap:var(--spacing)}
+.r-bottom .r-stars{letter-spacing:0}
+.r-bottom .r-store{display:inline-flex;align-items:center}
+.r-bottom .r-store svg{display:block}
+/* Run: the five captions sit beside what the model wrote, not above it. */
+.mw-two{display:grid;grid-template-columns:minmax(260px,2fr) 3fr;gap:var(--space-4);align-items:stretch;margin-top:var(--space-4)}
+.mw-two .mw-caps-l{margin-top:0}
+.mw-two .mw-caps{margin:var(--space-2) 0 0;padding-left:var(--space-4)}
+.mw-two .mw-caps li{font-size:var(--text-sm)}
+.mw-two .mw-answer{height:auto;min-height:110px;max-height:240px}
+@container (max-width:760px){ .mw-two{grid-template-columns:1fr} }
+/* sidebar footer: the two phone apps, a rule, then GitHub with its stars. */
+.r-bottom .r-gh-mark{margin-left:var(--space-2)}
+.r-bottom .r-starbox{display:inline-flex;align-items:center;gap:calc(var(--spacing) * 0.5);line-height:1}
+.r-bottom .r-star{display:block}
+.r-bottom .r-stars{font-family:var(--face-mono);font-size:var(--text-xs);line-height:1;letter-spacing:0;text-transform:none}
+.r-bottom .r-starbox:has(.r-stars[hidden]){display:none}
+.mw-membar.loading i{transition:none}
+
+/* LLM page, a block as two rows read left to right: columns side by side run
+   in order, cards stacked in one column run at the same time. A dashed edge
+   marks a table that only steadies (normalises) the numbers. */
+.mw-block-h{display:flex;align-items:baseline;gap:var(--space-2) var(--space-4);flex-wrap:wrap;margin-bottom:var(--space-2)}
+.mw-block-h h3,.mw-block-h .mw-count{margin:0}
+.mw-count{font-size:var(--text-sm)}
+/* Clear the sticky page head when a Run button scrolls here. */
+#mw-map,#mw-vocab{scroll-margin-top:calc(var(--space-8) * 3)}
+.mw-count b{font-weight:var(--font-weight-medium)}
+.mw-count-n{display:inline-block;width:var(--space-4);height:var(--space-2);border:var(--rule-width) dashed var(--rule-hard);border-radius:var(--radius);vertical-align:middle}
+.mw-flow{display:grid;grid-template-columns:130px minmax(0,1fr);gap:var(--space-3);align-items:center;padding:var(--space-2) 0;border-top:var(--rule-width) solid var(--rule)}
+.mw-flow-h{display:flex;flex-direction:column;gap:var(--spacing)}
+.mw-flow-h b{font-size:var(--text-base);font-weight:var(--font-weight-medium)}
+.mw-flow-r{display:flex;align-items:center;gap:var(--space-2);min-width:0}
+.mw-flow-r>.mw-card{flex:1 1 130px;max-width:180px}
+.mw-stack-c{flex:4 1 330px;max-width:400px;min-width:0;display:flex;flex-direction:column;gap:var(--spacing);padding:var(--spacing) var(--space-2) var(--space-2);border:var(--rule-width) solid var(--rule);border-radius:var(--radius);background:var(--surface-sunk)}
+.mw-stack-c>.mw-card{max-width:none;flex-direction:row;align-items:center}
+.mw-stack-c .mw-card-b{flex:1;flex-direction:row;align-items:baseline;gap:var(--space-2);padding:var(--spacing) var(--space-2)}
+.mw-stack-c .mw-card-b b{white-space:nowrap}
+.mw-stack-c .mw-card-b span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mw-stack-c .mw-card-x{flex:none;white-space:nowrap;margin:var(--spacing) var(--space-2) var(--spacing) 0;padding:0 var(--space-2);border:var(--rule-width) dashed var(--rule-hard);border-radius:var(--radius);color:var(--text-muted)}
+.mw-card-n{border-style:dashed;border-color:var(--rule-hard)}
+.mw-back{flex:1 1 90px;max-width:130px;font-size:var(--text-sm);color:var(--text-muted)}
+@container (max-width:1000px){.mw-flow{grid-template-columns:minmax(0,1fr);gap:var(--spacing)}.mw-flow-h{flex-direction:row;align-items:baseline;gap:var(--space-2)}}
+@container (max-width:700px){.mw-flow-r{flex-direction:column;align-items:stretch}.mw-flow-r>.mw-map-arr{display:none}.mw-flow-r>.mw-card,.mw-stack-c,.mw-back{flex:none;max-width:none}}
+/* The vocabulary: example buttons, the marked token, a piece of a character. */
+.mw-vocab-ex{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;margin-top:var(--space-2)}
+.mw-vocab-ex:empty{display:none}
+.mw-vocab-ex code{font-family:var(--face-mono);text-transform:none;letter-spacing:0}
+.mw-tok.on{background:var(--accent-tint);border-color:var(--accent);outline:1px solid var(--accent)}
+.mw-tok-hex{color:var(--text-faint);border-style:dashed}
+/* The way in and the way out hold their own tables as small buttons. */
+.mw-end.mw-end-box{width:190px;cursor:default;justify-content:flex-start}
+.mw-minis{display:flex;flex-wrap:wrap;gap:var(--spacing);margin-top:var(--space-2)}
+.mw-mini{appearance:none;cursor:pointer;font-family:var(--face-mono);font-size:var(--text-xs);color:var(--text-ink);background:var(--surface-raised);
+  border:var(--rule-width) solid var(--rule-hard);border-radius:var(--radius);padding:var(--spacing) var(--space-2);text-align:left}
+.mw-mini.mw-mini-n{border-style:dashed}
+.mw-mini:hover,.mw-mini:focus-visible{border-color:var(--accent);outline:none}
+.mw-mini.on{background:var(--accent-tint);border-color:var(--accent)}
+@container (max-width:700px){.mw-end.mw-end-box{width:auto}}
+/* Run: nothing inside a box may spill past its edge when the page is narrow. */
+.mw-st{overflow:hidden}
+.mw-body>*{min-width:0;max-width:100%}
+.mw-body .mw-soft{overflow-wrap:anywhere}
+.mw-body .btn{white-space:normal;max-width:100%;height:auto;line-height:var(--leading-snug)}
+.mw-body .mw-sq{flex-wrap:wrap;justify-content:center}
+/* Run, narrow: the five boxes keep a readable width and the row scrolls sideways. */
+@container (max-width:820px){ .mw-stations{grid-template-columns:150px 20px 150px 20px 150px 20px 260px 20px 150px;overflow-x:auto} }
+/* LLM page, tighter: the selected model's four numbers ride in the tab row on
+   both tabs, and the map takes less height so the table of numbers is in view. */
+.mw-top{align-items:center}
+.mw-top .tabs{flex:0 1 auto}
+.mw-top .mw-facts{flex:1;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:baseline;gap:var(--spacing) var(--space-4);
+  padding:0;margin:0 0 var(--space-4);border:0;min-width:0}
+.mw-top .mw-fact{display:inline-flex;align-items:baseline;gap:var(--spacing);white-space:nowrap}
+.mw-top .mw-fact b{display:inline;font-size:var(--text-base)}
+.mw-top .mw-fact b small{font-size:var(--text-xs);margin-left:calc(var(--spacing) * 0.5)}
+.mw-top .mw-fact span{font-size:var(--text-xs)}
+.mw-maprow{margin:var(--spacing) 0 var(--space-2)}
+.mw-blks{height:30px}
+.mw-end.mw-end-box{padding:var(--space-2) var(--space-3);gap:calc(var(--spacing) * 0.5)}
+.mw-end.mw-end-box .mw-minis{margin-top:var(--spacing)}
+.mw-block-h{margin-bottom:var(--spacing)}
+.mw-flow{padding:var(--spacing) 0}
+#mw-tensor .mw-tname{margin-top:var(--space-2)}
+#mw-tensor .mw-desc{margin:calc(var(--spacing) * 0.5) 0}
+#mw-tensor .mw-bar2{margin:var(--spacing) 0}
+/* Paper names: small tags that say what the Transformer paper calls a part. */
+.mw-paper{display:inline-block;font-family:var(--face-mono);font-size:var(--text-xs);letter-spacing:0;text-transform:none;color:var(--text-muted);
+  border:var(--rule-width) solid var(--rule);border-radius:var(--radius);padding:0 var(--spacing);white-space:nowrap;vertical-align:baseline}
+/* The way in and the way out, flatter: title and line on one row, tables beside each other. */
+.mw-end.mw-end-box{width:auto;flex:0 1 250px;min-width:170px}
+.mw-end-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:calc(var(--spacing) * 0.5) var(--space-2)}
+.mw-mini.mw-mini-calc{cursor:default;border-style:dotted;background:transparent;color:var(--text-muted)}
+.mw-end.mw-end-box{flex:0 0 auto;min-width:0;max-width:340px}
+.mw-end-h{flex-wrap:nowrap;white-space:nowrap}
+.mw-minis{flex-wrap:nowrap}
+.mw-mini{white-space:nowrap}
+.mw-mini i{font-style:normal;color:var(--text-muted);margin-left:var(--spacing)}
+@container (max-width:900px){.mw-end.mw-end-box{max-width:none}.mw-minis,.mw-end-h{flex-wrap:wrap;white-space:normal}}
+.mw-end.mw-end-box{max-width:440px}
+.mw-stack-c>.lbl-mono{white-space:nowrap;display:flex;align-items:baseline;gap:var(--space-2)}
+.mw-stack-c{padding-top:calc(var(--spacing) * 0.5);gap:calc(var(--spacing) * 0.5)}
+.mw-flow-r>.mw-card .mw-card-b{padding-top:var(--spacing);padding-bottom:var(--spacing)}
+#mw-tensor .mw-tname{margin-top:var(--spacing)}
+/* In the way-in and way-out boxes only the chosen table is marked: the box
+   itself stays plain, an unchosen table is an outline, the chosen one is solid. */
+.mw-end.mw-end-box.on{background:var(--surface-paper);border-color:var(--rule-hard);outline:none}
+.mw-mini{background:transparent}
+.mw-mini.on{background:var(--accent-tint);border-color:var(--accent);border-style:solid;outline:2px solid var(--accent);outline-offset:-1px;font-weight:var(--font-weight-medium)}
+.mw-calc{font-family:var(--face-mono);font-size:var(--text-xs);color:var(--text-muted);white-space:nowrap;align-self:center;padding-left:var(--spacing)}
+.mw-calc i{font-style:normal;margin-left:var(--spacing)}
+/* A chat bubble that came in from Slack says so, in one small label. */
+.bubble .bubble-src{display:block;font-family:var(--face-mono);font-size:var(--text-xs);letter-spacing:var(--tracking-label);text-transform:uppercase;color:var(--text-faint);margin-bottom:calc(var(--spacing) * 0.5)}
+/* The whole-model map. Between about 700 and 950px the two end boxes kept
+   their 440px and squeezed the row of blocks to one word a line (2026-11-29).
+   The middle now keeps room for its sentence, the ends give way first, and
+   below 940px the map stacks. */
+.mw-maprow > .mw-mid{min-width:240px}
+.mw-maprow > .mw-end.mw-end-box{flex:0 1 auto;min-width:170px}
+@container (max-width:940px){
+  .mw-maprow{flex-direction:column}
+  .mw-maprow > .mw-end.mw-end-box{width:auto;max-width:none}
+  .mw-maprow > .mw-mid{min-width:0}
+  .mw-maprow .mw-map-arr{display:none}
+}

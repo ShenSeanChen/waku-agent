@@ -322,6 +322,9 @@ sign-in inside the container (spec 004):
    `waku-agent`, which Waku Memory labels as Origin `waku`.
    Company research goes to the project `Company brain`; everything else goes
    to scope `global`. A failed send is retried at the next turn.
+5. The agent is not offered any tool whose name on that server starts with
+   `ui.`. Those tools draw Waku Memory's own screens, and the hosted agent
+   draws none (spec 039).
 
 Provisioning creates `.env` only when it is missing. A tenant provisioned
 before spec 006 keeps the laptop default of 6 exchanges until
@@ -350,7 +353,11 @@ curl -N https://agent.waku.one/v1/chat \
 The gateway verifies the token exactly as it does at sign-in, finds or creates
 that person's tenant, mints their Waku Memory key if they have none, and relays
 the container's own `/api/chat/stream`: Server-Sent Events, ending in a frame
-with `"kind": "done"`. The turn counts against the same hourly quota as a turn
+with `"kind": "done"`. The first frame is `{"kind": "thinking"}`, sent before
+the turn's first model call, and each tool call sends
+`{"kind": "tool_start", "tool": "<name>", "call_id": "<id>"}` before it runs
+and a `tool` frame with the same `call_id` after it (spec 039). A client
+ignores any kind it does not know. The turn counts against the same hourly quota as a turn
 typed into the dashboard. The container never sees the token. The route ignores
 cookies, so it does not check `Origin`; it still requires a JSON body.
 
@@ -1037,25 +1044,53 @@ which holds the platform key and nothing else does:
   Memory key yet, or Waku Memory unreachable
   (`hosted/proxy/prices.py`). Each call reserves its worst case first, from
   Anthropic's `count_tokens`, and is settled from the usage Anthropic reports.
-  A person at their dollar never reaches Anthropic.
+  When `count_tokens` fails, the reservation uses an estimate of one token per
+  two bytes of the request, which is always above the real count, and the call
+  still runs.
+  A call with a cache breakpoint reserves the prompt-cache tokens the person's
+  last call on that model read or wrote, within the last five minutes, at the
+  cache read price ($0.10 a million on Sonnet 5.5); with no such call, it
+  reserves its input at the cache write price (spec 039).
+  A person at their dollar never reaches Anthropic, and is refused with the
+  same `credits_used_up` answer as below, in the Free sentence.
+- **Bedrock behind Anthropic** (spec 043). With `WAKU_BEDROCK_KEY` set in
+  `config/proxy.env`, a turn Anthropic refuses (a usage limit, a bad key, an
+  outage, no connection) goes to `WAKU_BEDROCK_MODEL` (GLM-5 by default) on
+  Bedrock's chat-completions address, and Anthropic is skipped for ten
+  minutes. The proxy translates the Anthropic request and stream both ways,
+  so containers do not change, and charges the turn at GLM-5's price. The
+  switch happens only before anything has streamed. `WAKU_UPSTREAM_PRIMARY=bedrock`
+  sends every turn to Bedrock. Empty `WAKU_BEDROCK_KEY` turns Bedrock off.
 - **The limits.** 4 calls at once and 60 a minute per person, 16 at once
   across the VM, `max_tokens` at most 8192.
-- **What it refuses.** Images, documents, server tools, `cache_control` and any
+- **What it refuses.** Images, documents, server tools, a `cache_control`
+  other than `{"type": "ephemeral"}` (the one-hour form included), and any
   body field outside the allowlist. Thinking blocks Sonnet returns are accepted
-  back, because Waku sends them on the next call.
+  back, because Waku sends them on the next call. The five-minute
+  `cache_control` is accepted (spec 039), so the calls of one turn read the
+  tools and system prompt from Anthropic's prompt cache.
 
 - **One wallet.** Each settled call is also charged to the person's waku.one
-  credits, at 25,000 credits a dollar, with their own Waku Memory key (spec
-  004 D; `POST /agent-usage`). A Free person with no credits left is refused
-  before their call reaches Anthropic. When Waku Memory cannot be reached, the
-  $1 cap is the only limit.
+  credits, at 37,500 credits a dollar (1.5× model cost), with their own Waku Memory key (spec
+  004 D; `POST /agent-usage`). Waku Memory decides who may still call: its
+  `GET /agent-usage/balance` answers `allowed` and `notice` (spec 042), read
+  once a minute per person. A person with `allowed: false`, on any plan, is
+  refused before their call reaches Anthropic with a 403 whose body is
+  `{"type": "error", "error": {"type": "permission_error", "code":
+  "credits_used_up", "message": "<notice>"}}`. The notice names the price and
+  links to `https://www.waku.one/settings/plan`, and every channel shows it to
+  the person in place of an error. An older Waku Memory that sends no
+  `allowed` keeps the earlier rule: a Free person at zero is refused, and a Pro
+  person may go below zero. When Waku Memory cannot be reached, the $1 cap is
+  the only limit.
 - **What a turn cost.** Each model call from a container carries
   `X-Waku-Turn: <turn_id>`, which the proxy reads and never forwards to
   Anthropic. For one hour, in memory, the proxy keeps each turn's settled
   dollars, its call count, and the credits Waku Memory answered as `charged`
   for those calls and for the treg calls the relay charged during the turn.
   `GET /v1/turns/<turn_id>/charges`, with the container's own platform token,
-  answers `{"model_usd": 0.0712, "calls": 5, "credits": 2400}`; another
+  answers `{"model_usd": 0.0712, "calls": 5, "credits": 2400,
+  "credits_state": "low"}`; another
   tenant's turn and a turn the proxy never saw answer 404. `credits` is null
   while a charge is pending or after one failed. The chat's receipt line
   shows these numbers (waku-agent spec 011; `hosted/proxy/turns.py`).
@@ -1100,7 +1135,8 @@ container's own platform token, and the proxy (`hosted/proxy/treg.py`):
   disabled is a 401.
 - **refuses who cannot pay.** treg is charged to the person's waku.one credits
   with their own Waku Memory key, so a tenant with no key yet is refused, and
-  so is a Free person at zero credits. When Waku Memory cannot be reached, the
+  so is a person Waku Memory says is out of credits, with the model call's
+  own `credits_used_up` answer. When Waku Memory cannot be reached, the
   call goes ahead and the two fences below still hold.
 - **forwards to `https://treg.to/mcp/v2/`**, treg's catalog-only surface, with
   the platform token, `X-Treg-Meta: customer=<tenant id>` and the per-call
@@ -1207,6 +1243,13 @@ the most model calls with tools one turn may make. At the limit the loop makes
 one more call with tools off and answers from what the turn gathered. Like
 the line above, a running tenant gets it on its next start; `upgrade.sh --now`
 restarts every tenant onto it at once.
+
+**A tenant turn re-sends six earlier turns.** Every tenant container starts
+with `WAKU_HISTORY_TURNS=6` and `WAKU_HISTORY_ANSWER_CHARS=1500`
+(`TENANT_HISTORY_TURNS` and `TENANT_HISTORY_ANSWER_CHARS` in
+`spawner/template.py`). Each model call of a turn sends the six turns before
+it, with each earlier answer cut to 1,500 characters; the chat log keeps every
+answer whole. A laptop keeps twelve turns, uncut (spec 039).
 
 ### A second fence: treg's per-customer daily budget
 

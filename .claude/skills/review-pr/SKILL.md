@@ -121,7 +121,8 @@ not as a literal translation.
    only — new deps must sit behind an optional extra; tests land in
    `evals/deterministic/`; module + test docstrings in the teaching voice; no
    emojis in any UI surface; the arena must never touch real agent state; and
-   the footprint ladder — every registered tool ships in every prompt.
+   the footprint ladder — every tool in `waku/tools/` ships in every prompt;
+   only a connected MCP server's tools wait behind `load_tools`.
 
 6. **Be honest about depth.** If you ran the tests but did not line-by-line
    audit a 600-line adapter, say so in the fourth section.

@@ -70,7 +70,7 @@ const toolRow = x => {
 // loadThreadInto: switch, history, the "__all__" timeline, the embedded chat).
 const stripToolNote = t => (t || "").replace(/\s*\[tools used: [\s\S]*$/, "").trim();
 function histItem(m){
-  if (m.role === "user") return {role:"user", text:m.content};
+  if (m.role === "user") return {role:"user", text:m.content, source:m.source, session:m.session_id};
   const reply = stripToolNote(m.content);
   if (m.meta) return {role:"waku", reply, gate:m.meta.gate, slot:m.meta.slot,
                       graph:m.meta.graph, report:m.meta.report, used:m.meta.used,
@@ -336,7 +336,72 @@ const chatTurnCard = t => uiCard(`
   ${keptList(t.consolidation)}
   ${teleFooter(t)}
   ${receiptBlock(t.receipt)}
-  ${(t.notices || []).map(n => `<div class="meta plugin-notice">${esc(n)}</div>`).join("")}`, {cls: "reply"});
+  ${(t.notices || []).map(noticeLine).join("")}`, {cls: "reply"});
+
+// Spec 038 G: one card above the chat per connector whose sign-in lapsed.
+// Sign in sends "connect <name>", the same words a person would type; Not
+// now quiets it for a day. Nothing opens a browser until Sign in is pressed.
+// What a pressed Sign in said, by name, kept so the page's refresh, which
+// redraws the cards every few seconds, does not wipe it.
+const signInSaid = {};
+function renderSignInCards(names){
+  const box = document.getElementById("docksignin");
+  if (!box) return;
+  for (const name of Object.keys(signInSaid)) if (!(names || []).includes(name)) delete signInSaid[name];
+  // The buttons sit under the sentence, not in the notice's side slot: the
+  // chat column is narrow, and beside two buttons the words wrapped a letter
+  // to a line.
+  box.innerHTML = (names || []).map(name => signInSaid[name]
+    ? uiNotice(signInSaid[name].level, esc(signInSaid[name].text))
+    : uiNotice("note",
+    `<b>${esc(name)}</b> needs you to sign in again. Its tools are left out until you do.
+     <div style="display:flex;gap:var(--space-2);margin-top:var(--space-2)">${
+      uiButton("Sign in", {level: "primary", size: "sm",
+        onclick: "signInTo(this.dataset.name, this)", attrs: `data-name="${esc(name)}"`})}${
+      uiButton("Not now", {level: "secondary", size: "sm",
+        onclick: "snoozeSignIn(this.dataset.name)", attrs: `data-name="${esc(name)}"`})}</div>`)).join("");
+}
+// Sign in, pressed: start the sign-in and open its page in a new tab. The
+// person pressed it, so this is the one place a sign-in page opens.
+async function signInTo(name, button){
+  if (button) button.disabled = true;
+  const r = await postJSON("/api/connectors/sign_in", {name});
+  if (r && r.link) window.open(r.link, "_blank", "noopener");
+  signInSaid[name] = r && r.link
+    ? {level: "note", text: `The ${name} sign-in page is open in a new tab. Finish it there; this card goes away once you have.`}
+    : {level: r && r.error ? "failed" : "note",
+       text: (r && (r.error || r.message)) || "The sign-in did not start."};
+  renderSignInCards((D && D.sign_in) || [name]);
+}
+async function snoozeSignIn(name){
+  const r = await postJSON("/api/connectors/snooze", {name});
+  renderSignInCards((r && r.sign_in) || []);
+}
+
+// A line under a reply (spec 021), with a Sign in button when it is a
+// connector left out for its sign-in (spec 038). The button sends the same
+// "connect <name>" a person would type, and only then does a link appear.
+function noticeLine(n){
+  const m = /Say "connect ([\w.-]+)"/.exec(n || "");
+  if (m && signInQuiet().includes(m[1])) return "";
+  const button = m ? " " + uiButton("Sign in", {level: "secondary", size: "sm",
+    onclick: "signInTo(this.dataset.name, this)", attrs: `data-name="${esc(m[1])}"`})
+    + " " + uiButton("Not now", {level: "tertiary", size: "sm", title: "Hide this reminder for a day",
+    onclick: "quietSignIn(this.dataset.name)", attrs: `data-name="${esc(m[1])}"`}) : "";
+  return `<div class="meta plugin-notice"${m ? ` data-signin="${esc(m[1])}"` : ""}>${esc(n)}${button}</div>`;
+}
+// "Not now" on a reminder under a reply: quiet that connector for a day, here
+// and on the card above the chat, and take the lines already on screen away.
+function signInQuiet(){
+  try { const q = JSON.parse(localStorage.getItem("signInQuiet") || "{}"), now = Date.now();
+    return Object.keys(q).filter(k => now - q[k] < 24 * 3600 * 1000); } catch (_){ return []; }
+}
+function quietSignIn(name){
+  try { const q = JSON.parse(localStorage.getItem("signInQuiet") || "{}"); q[name] = Date.now();
+    localStorage.setItem("signInQuiet", JSON.stringify(q)); } catch (_){}
+  document.querySelectorAll(".plugin-notice[data-signin]").forEach(e => { if (e.dataset.signin === name) e.remove(); });
+  snoozeSignIn(name);
+}
 
 // While a turn runs we stream it live: stages light up as the harness reaches
 // them, and the reply text appears token by token (with a blinking caret).
@@ -361,7 +426,7 @@ const streamingCard = m => uiCard(`
   ${reportCard(m.report)}
   ${m.stream
      ? `<div class="r" style="margin-top:var(--space-2)">${renderMarkdown(m.stream)}<span class="caret"></span></div>`
-     : `<div class="meta" style="margin:0">thinking&hellip;${m.started?` ${Math.round((Date.now()-m.started)/1000)}s`:""}${
+     : `<div class="meta" style="margin:0">${esc(m.status || "thinking")}&hellip;${m.started?` ${Math.round((Date.now()-m.started)/1000)}s`:""}${
          m.started && Date.now()-m.started > 20000
          ? `<br>still waiting: slow models (free tiers especially) can queue for a while; this errors out at the WAKU_LLM_TIMEOUT limit instead of hanging forever`
          : ""}</div>`}`, {cls: "reply"});
@@ -372,6 +437,19 @@ const historicalCard = m => uiCard(`
   ${msgCopy(m.reply)}
   <div class="r">${renderMarkdown(m.reply)}</div>`, {cls: "reply"});
 
+// A person's message, as they wrote it. A message that came in from Slack
+// carries the harness's own notes in square brackets (how to answer in a chat,
+// what not to quote in a shared place) and Slack's raw mention code; neither
+// is what the person typed, so the bubble shows a "Slack" mark and the words.
+function userBubble(m){
+  const raw = m.text || "";
+  // The harness's own notes are whole paragraphs in square brackets after the
+  // person's words. They go whether or not Slack is known to be the source.
+  const said = raw.replace(/\n\s*\n\[[^\[\]]{40,}\]/g, "").replace(/<@[UW][A-Z0-9]+>\s*/g, "").trim();
+  const src = m.source === "slack" || /^slack:/.test(m.session || "") || /<@[UW][A-Z0-9]+>/.test(raw) ? "Slack"
+    : m.source === "telegram" || /^telegram:/.test(m.session || "") ? "Telegram" : "";
+  return `<div class="bubble">${src ? `<span class="bubble-src">${src}</span>` : ""}${esc(said || raw)}</div>`;
+}
 function renderChatLog(){
   if (!CHAT.length)
     return `<div class="empty" style="padding:calc(var(--spacing) * 1.5) calc(var(--spacing) * 0.5)">${
@@ -379,7 +457,7 @@ function renderChatLog(){
       ? "Message Waku here. Every tool call and reply shows as it runs."
       : "Message Waku here from any tab. Open Overview to watch it flow through the harness, or the Gateway tab to see every channel's messages together."}</div>`;
   return CHAT.map(m => m.role==="user"
-      ? `<div class="bubble">${esc(m.text)}</div>`
+      ? userBubble(m)
       : m.pending ? streamingCard(m)
       : m.historical ? historicalCard(m)
       : chatTurnCard(m)).join("");
@@ -391,6 +469,16 @@ function syncChatLogs(){
     el.innerHTML = renderChatLog();
     el.scrollTop = el.scrollHeight;      // dock scrolls its own container
   });
+}
+
+// Spec 039 E4: the words the waiting card shows for a tool that has started.
+// The waku.one sidebar embeds this chat, and an empty "thinking" for fifteen
+// seconds was what people called slow. The phone uses the same words.
+function toolStatus(tool){
+  const t = String(tool || "");
+  if (/memory|recall|remember/i.test(t)) return "Searching your memories";
+  if (/board/i.test(t)) return "Checking the board";
+  return "Using " + t.replace(/_/g, " ");
 }
 
 // One streamed harness event updates the live card in place.
@@ -411,6 +499,8 @@ function applyStreamEvent(pending, ev){
     (pending.nodes = pending.nodes || {})[ev.node] =
       {status: ev.error ? "error" : "done", ms: ev.ms};
   }
+  if (ev.kind === "thinking") pending.status = "Thinking";
+  else if (ev.kind === "tool_start") pending.status = toolStatus(ev.tool);
   if (ev.kind === "report") pending.report = ev;
   else if (ev.kind === "consolidation") pending.consolidation = ev;
   else if (ev.kind === "gate") pending.gate = {decision: ev.decision, reason: ev.reason};
@@ -425,9 +515,13 @@ function applyStreamEvent(pending, ev){
       status: (ev.output||"").toLowerCase().startsWith("error") ? "error" : "ok",
       summary: (ev.output || "").split(". ")[0].slice(0,120)});
     pending.stream = "";   // a new assistant turn begins after the tool result
+    pending.status = "Thinking";
   } else if (ev.kind === "done"){
     pending.pending = false; pending.stream = "";
-    if (ev.error) pending.reply = "Error: " + ev.error;
+    // A notice (spec 042: the person's Waku credits ran out) is a sentence
+    // to act on, with its link already in Markdown, so it reads as the reply.
+    if (ev.notice) pending.reply = ev.notice;
+    else if (ev.error) pending.reply = "Error: " + ev.error;
     else Object.assign(pending, ev, {report: ev.report || pending.report,
                                      consolidation: ev.consolidation || pending.consolidation});
     // reply, tools, gate, iterations, latency_ms, consolidation, report

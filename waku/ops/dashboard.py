@@ -25,6 +25,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import threading
 import time
 from dataclasses import asdict
@@ -44,7 +46,7 @@ from waku.integrations import (
     test_integration,
 )
 from waku.key_locations import model_key_locations
-from waku.loop.agent import error_text
+from waku.loop.agent import credits_notice, error_text
 from waku.loop.models import models_for
 from waku.memory import tool_note
 from waku.memory_choice import card as memory_choice_card
@@ -68,6 +70,23 @@ PORT = 7777
 # served as-is by this stdlib server — no build step, no framework. Edit those
 # to change the UI; edit this file to change the server/API.
 STATIC = Path(__file__).resolve().parent / "static"
+
+
+_URL = re.compile(r"https?://[^\s)\]]*[^\s)\].,;:!?]")
+
+
+def failure_event(exc: BaseException) -> dict:
+    """The "done" event for a turn that raised.
+
+    A refusal because the person's Waku credits ran out (spec 042) is not an
+    error to them: it is a sentence that says what to do, with the address
+    to do it at. It arrives as `notice`, its address written as a Markdown
+    link so the chat draws one, and the chat shows it as the reply instead of
+    "Error: ...". Anything else stays `error`."""
+    notice = credits_notice(exc)
+    if notice:
+        return {"notice": _URL.sub(lambda m: f"[{m.group(0)}]({m.group(0)})", notice)}
+    return {"error": error_text(exc)}
 
 
 def chat(message: str) -> dict:
@@ -98,7 +117,13 @@ def chat_stream(message: str, emit) -> None:
 
     A leading slash calls a graph workflow BY NAME instead of running a turn.
     Both doors end in the same 'done' event, so the chat renders the answer the
-    same way whether the harness routed it or you named the shape yourself."""
+    same way whether the harness routed it or you named the shape yourself.
+
+    Spec 039 E2: the first event is `thinking`, sent before the agent is
+    built or the agent lock is taken, so a client can draw a status line
+    within a second of sending. A client that does not know the kind
+    ignores it."""
+    emit("thinking", {})
     command = commands.parse(message)
     if command is not None:
         _run_command(command, emit)
@@ -201,7 +226,7 @@ def graph_stream(payload: dict, emit) -> None:
     except Exception as exc:
         # Includes GraphStateCollision, which run_graph raises OUT (unlike node
         # errors) — better shown in the card than dropped on the floor.
-        emit("done", {"error": error_text(exc)})
+        emit("done", failure_event(exc))
 
 
 def _run_command(command: tuple[str, str], emit) -> None:
@@ -547,6 +572,7 @@ def collect() -> dict:
         },
         "db": db_info,
         "settings": info,
+        "sign_in": sign_in_cards(),
         "providers": [asdict(view) for view in list_providers()],
         # Where a model key was looked for, for the setup page (spec 013).
         # Paths and yes-or-no only: no value ever enters this payload.
@@ -696,6 +722,57 @@ def connectors_approve(payload: dict) -> dict:
     except connectors.Refused as refused:
         return {"error": str(refused)}
     return {"ok": True, "name": name, "writes": "allow" if allow else "ask"}
+
+
+def sign_in_cards() -> list[str]:
+    """Spec 038 G: the connectors the chat's top card asks about, by name.
+    Empty on hosted Waku, whose connectors sign in at agent.waku.one/setup."""
+    from waku.tools import connectors
+
+    if connectors.hosted() or handover.enabled():
+        return []
+    home = load_settings().home
+    return connectors.sign_in_due(home, connectors.needing_sign_in(home))
+
+
+def connectors_sign_in(payload: dict) -> dict:
+    """Sign in on the chat's card or under a reply (spec 038 G): start the
+    named server's sign-in and return its link, which the page opens because
+    the person pressed the button. A stale token is not trusted: the server
+    is asked again, and a refused refresh hands over the link. Once the
+    sign-in finishes, the agent is built again so the next turn has the tools."""
+    from waku.ops import browser_agent
+    from waku.tools import connectors
+
+    name = str(payload.get("name") or "")
+    if not name:
+        return {"error": "Which connector? Send its name."}
+
+    def after(flow) -> None:
+        if flow.ok:
+            browser_agent.rebuild()
+
+    try:
+        flow = connectors.start_sign_in(load_settings().ensure_home(), name, on_done=after)
+    except connectors.Refused as refused:
+        return {"error": str(refused)}
+    if flow.done.is_set() and flow.ok:
+        return {"ok": True, "link": None, "message": f"'{name}' is connected."}
+    if flow.link:
+        return {"ok": True, "link": flow.link, "message": connectors.link_words(name, flow)}
+    return {"error": flow.reason or f"The sign-in to '{name}' did not start. "
+                                    f"Run: waku mcp login {name}"}
+
+
+def connectors_snooze(payload: dict) -> dict:
+    """Not now on the chat's sign-in card: quiet for a day (spec 038 G)."""
+    from waku.tools import connectors
+
+    name = str(payload.get("name") or "")
+    if not name:
+        return {"error": "Which connector? Send its name."}
+    connectors.snooze_sign_in(load_settings().ensure_home(), name)
+    return {"ok": True, "sign_in": sign_in_cards()}
 
 
 def connectors_remove(payload: dict) -> dict:
@@ -881,6 +958,10 @@ def _mcp_row(home: Path, spec: dict, live, tools: list) -> dict:
         "tools": (sum(1 for t in tools if t.name.startswith(f"{name}_"))
                   if bridge is not None else None),
         "account": account,
+        # Spec 038: the agent left it out of its turns because its sign-in
+        # lapsed, though a token is still on disk.
+        "needs_sign_in": bool(bridge is not None
+                              and name in (getattr(bridge, "needs_sign_in", None) or [])),
     }
 
 
@@ -1575,6 +1656,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send(embed_page(self.headers.get(EMBED_ORIGINS_HEADER),
                                   embed_theme(urlparse(self.path).query)),
                        "text/html; charset=utf-8", no_cache=True)
+        elif self.path.startswith("/api/weights/"):
+            # Spec 046: the Model page reads the local model's file and asks
+            # the Ollama on this machine what it holds. Read-only; hosted blocks it.
+            from urllib.parse import parse_qs, urlparse
+
+            from waku.ops import weights
+
+            q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+            self._send_json(*weights.answer_get(q.get("what", ""), q))
         elif self.path.startswith("/static/"):
             self._serve_static(self.path)
         else:
@@ -1589,6 +1679,91 @@ class Handler(BaseHTTPRequestHandler):
             return
         ctype = STATIC_TYPES.get(target.suffix, "application/octet-stream")
         self._send(target.read_bytes(), ctype, no_cache=True)
+
+    def _weights_post(self, length: int) -> None:
+        """Spec 046: run one prompt on the local model and relay Ollama's
+        stream line by line. It is the only action. The run is relayed, not
+        buffered, so the page lights each piece as it arrives; closing the
+        page's request closes the connection to Ollama, which stops the run."""
+        from waku.ops import weights
+
+        try:
+            body = json.loads(self.rfile.read(length) or "{}")
+        except ValueError:
+            body = {}
+        body = body if isinstance(body, dict) else {}
+        if body.get("action") not in ("run", "terminal", "pull"):
+            self._send_json(404, {"error": "not found"})
+            return
+        name = str(body.get("model") or "")
+        if body.get("action") == "pull":
+            # Install one of the offered models: relay Ollama's own download,
+            # line by line, so the page can show how far it is. Only a name on
+            # the page's own short list, and never hosted: a click here writes
+            # gigabytes to the disk of whoever runs this server.
+            if name not in weights.INSTALLABLE or handover.enabled():
+                self._send_json(404, {"error": "not a model this page installs"})
+                return
+            try:
+                conn, resp = weights.ollama("POST", "/api/pull", {"model": name, "stream": True}, timeout=3600)
+            except OSError:
+                self._send_json(502, {"error": "Ollama is not running. Install or open Ollama first."})
+                return
+            try:
+                self.send_response(200 if resp.status == 200 else 502)
+                self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                while line := resp.readline():
+                    self.wfile.write(line)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            finally:
+                conn.close()
+            return
+        if name not in {m["name"] for m in weights.list_models()}:
+            self._send_json(404, {"error": f"model {name!r} is not installed in Ollama"})
+            return
+        if body.get("action") == "terminal":
+            # Open the Mac's Terminal on the same prompt, run by Ollama itself,
+            # so a person can see the raw speed next to the page. This is the
+            # one route that starts a program a person can see, so it runs only
+            # on their own Mac: never hosted, where the "Mac" is a container.
+            if sys.platform != "darwin" or handover.enabled():
+                self._send_json(400, {"error": "Opening Terminal only works on your own Mac."})
+                return
+            cmd = weights.terminal_command(name, str(body.get("prompt") or ""), bool(body.get("think")))
+            try:
+                subprocess.run(["osascript", *weights.terminal_script(cmd)],
+                               check=True, capture_output=True, timeout=15)
+            except (OSError, subprocess.SubprocessError) as e:
+                self._send_json(502, {"error": f"Could not open Terminal: {e}"})
+                return
+            self._send_json(200, {"ok": True, "command": cmd})
+            return
+        try:
+            conn, resp = weights.ollama("POST", "/api/generate",
+                                        weights.run_request(name, str(body.get("prompt") or ""),
+                                                            think=bool(body.get("think"))))
+        except OSError as e:
+            self._send_json(502, {"error": f"Ollama is not reachable: {e}"})
+            return
+        try:
+            if resp.status != 200:
+                self._send_json(502, {"error": resp.read().decode("utf-8", "replace")[:300] or "Ollama error"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            while line := resp.readline():
+                self.wfile.write(line)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the page went away mid-run; closing below stops Ollama
+        finally:
+            conn.close()
 
     def do_POST(self):
         if self._foreign_host():
@@ -1606,6 +1781,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/voice":
             raw = self.rfile.read(length)
             self._send(json.dumps(transcribe_audio(raw)).encode(), "application/json")
+            return
+        if self.path.startswith("/api/weights/"):
+            self._weights_post(length)
             return
         # /api/chat/stream streams harness events (SSE) as the turn runs.
         if self.path == "/api/events":
@@ -1647,7 +1825,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 chat_stream(message, emit)
             except Exception as exc:  # surface as a terminal event, don't 500
-                emit("done", {"error": error_text(exc)})
+                emit("done", failure_event(exc))
             return
         # /api/compare/stream races several models, emitting each result as it lands.
         if self.path == "/api/compare/stream":
@@ -1783,7 +1961,9 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/waiting/cancel": waiting_cancel,
                   "/api/connectors/add": connectors_add,
                   "/api/connectors/remove": connectors_remove,
-                  "/api/connectors/approve": connectors_approve}
+                  "/api/connectors/approve": connectors_approve,
+                  "/api/connectors/snooze": connectors_snooze,
+                  "/api/connectors/sign_in": connectors_sign_in}
         if self.path not in routes:
             self.send_response(404)
             self.end_headers()
@@ -1838,6 +2018,36 @@ def bind_host() -> str:
     return host
 
 
+def _start_local_serve(settings):
+    """Start what `waku serve` runs (worker, timers, dispatcher, the Slack and
+    GitHub sources) inside the dashboard. Returns the service, or None when
+    another `waku serve` holds the lock or it cannot start."""
+    from waku.alwayson import senders
+    from waku.alwayson.serve import AgentRun, Service, configured, sources_line
+    from waku.alwayson.worker import AlreadyRunning
+    from waku.app import Waku
+    from waku.gateway.cli import _observer
+
+    try:
+        settings.ensure_home()
+        sources, reply_routes = configured(settings)
+        sources.pop("telegram", None)
+        # The agent is built from the settings as they are when a run starts,
+        # so a model picked in the chat is the model the next Slack reply uses.
+        run = AgentRun(lambda: Waku(settings=load_settings()), observer=_observer)
+        service = Service(settings, sources=sources, routes=reply_routes,
+                          senders=senders.configured(settings), run=run)
+        service.start()
+    except AlreadyRunning:
+        print("(serve) `waku serve` is already running, so it keeps answering Slack and GitHub.")
+        return None
+    except Exception as exc:  # noqa: BLE001 - the dashboard must still open
+        print(f"(serve) could not start the Slack and GitHub listeners: {exc}")
+        return None
+    print("(serve) " + sources_line(service).strip())
+    return service
+
+
 def main() -> None:
     # Port precedence: WAKU_DASHBOARD_PORT, then the conventional PORT (used by
     # deploy platforms and IDE preview panes), then 7777. If it's taken, walk on.
@@ -1876,9 +2086,23 @@ def main() -> None:
         register_gateway_reloader(supervisor.reconcile)
         supervisor.reconcile()
         # Spec 026: a hosted container runs the always-on worker, timer loop
-        # and dispatcher in this process. None on a person's own machine,
-        # where `waku serve` is its own command.
+        # and dispatcher in this process. None on a person's own machine.
         alwayson = handover.start(load_settings())
+        if alwayson is None and not handover.enabled() and os.getenv("WAKU_DASHBOARD_SERVE", "1") != "0":
+            # On a person's own machine the dashboard also listens for Slack
+            # mentions and GitHub events, so one command is enough. Telegram
+            # stays with the dashboard's own gateway above. If `waku serve`
+            # already runs, it keeps the job and this is skipped.
+            # WAKU_DASHBOARD_SERVE=0 leaves the listeners to `waku serve`.
+            alwayson = _start_local_serve(load_settings())
+        # Spec 038 F: find lapsed sign-ins before anyone asks, in the
+        # background and with no browser, so the chat can show its card.
+        if not handover.enabled():
+            from waku.tools import connectors as _connectors
+
+            threading.Thread(target=_connectors.check_sign_ins,
+                             args=(load_settings().home,), daemon=True,
+                             name="sign-in-check").start()
         print(f"Waku dashboard → http://localhost:{port}  (Ctrl-C to stop)")
         try:
             server.serve_forever()

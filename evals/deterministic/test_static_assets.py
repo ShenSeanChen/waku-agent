@@ -96,7 +96,7 @@ def test_inline_handlers_are_defined():
 BROWSER_FUNCTIONS = {
     "setTimeout", "setInterval", "clearTimeout", "clearInterval", "encodeURIComponent",
     "decodeURIComponent", "parseFloat", "parseInt", "isNaN", "getComputedStyle",
-    "requestAnimationFrame", "structuredClone",
+    "requestAnimationFrame", "cancelAnimationFrame", "queueMicrotask", "structuredClone",
 }
 
 

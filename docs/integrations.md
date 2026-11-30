@@ -60,26 +60,93 @@ A message that arrives while a run is busy, or just before a restart, is
 answered after the restart. `waku telegram` runs the turn while the message is
 still in memory, so a crash at that moment loses the message.
 
+The dashboard on your own machine starts the same listeners for Slack and
+GitHub when it opens, so `make dashboard` alone is enough for those two;
+Telegram stays with the dashboard's own gateway. If `waku serve` is already
+running it keeps the job and the dashboard starts nothing. Set
+`WAKU_DASHBOARD_SERVE=0` to leave the listeners to `waku serve`.
+
 It listens to whichever of these three you configure in `.env`:
 
 | Source | Set | What is heard |
 |---|---|---|
 | Telegram | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USER` | every message from an allowed user |
-| Slack | `SLACK_APP_TOKEN`, `SLACK_BOT_TOKEN`, `SLACK_ALLOWED_CHANNELS`, and `pip install 'waku-agent[slack]'`. The Slack card on the dashboard's Connections page sets the same three values. The app comes from a manifest: see "Slack from a manifest" below | an @mention in an allowed channel of your workspace |
-| GitHub | `WAKU_GITHUB_REPOS`, and `gh auth login` once | an open issue with the label `waku`; with `WAKU_GITHUB_LOGIN`, a comment that mentions that login, from an owner, member or collaborator |
+| Slack | `SLACK_APP_TOKEN`, `SLACK_BOT_TOKEN`, `SLACK_ALLOWED_CHANNELS`, and `pip install 'waku-agent[slack]'`. The Slack card on the dashboard's Connections page sets the same three values. The app comes from a manifest: see "Slack from a manifest" below | an @mention in an allowed channel of your workspace, and a later reply in a thread the agent already answered in |
+| GitHub | `WAKU_GITHUB_REPOS`, and `gh auth login` once | an open issue with the label `waku`; with `WAKU_GITHUB_LOGIN`, a comment that mentions that login, from an owner, member or collaborator; every pull request opened or marked ready, recorded quietly for the PR desk (below) |
 
 Slack uses Socket Mode and GitHub is polled through the `gh` CLI every 60
 seconds, so a laptop needs no public address. On a server, set
 `GITHUB_WEBHOOK_SECRET` and point the repository's webhook at
-`POST /webhooks/github`: `waku serve` then listens on `127.0.0.1:7780`, checks
+`POST /webhooks/github` with the events "Issues", "Issue comments" and "Pull
+requests": `waku serve` then listens on `127.0.0.1:7780`, checks
 GitHub's signature on every delivery, and stops polling.
+
+### The PR desk
+
+The PR desk posts one digest of new pull requests to a Slack channel every
+weekday morning, and drafts a review that a maintainer approves with a button.
+For PR #428, "check full fact table for duplicates", the digest in `#dev`
+reads `#428 check full fact table for duplicates · new · CI green · +140/-15 ·
+memory`, and the drafted review waits in a thread under it with Approve and
+Reject.
+
+1. Set `WAKU_GITHUB_REPOS` and `WAKU_GH_TOOL=1`, and sign `gh` in as the
+   account the reviews post as.
+2. Set `WAKU_DIGEST_CHANNEL` to the channel id, and add the same id to
+   `SLACK_ALLOWED_CHANNELS`, so clicks in it are heard.
+3. Set `WAKU_APPROVERS` to `<slack user id>:<github login>` pairs,
+   comma-separated. A click counts only when GitHub says, at that moment,
+   that the login has write, maintain or admin permission on the repository.
+4. Ask Waku for "the morning PR digest for owner/name, weekdays at 9am". The
+   `pr-desk` skill sets one repeating timer whose note starts with "PR desk".
+
+Every pull request that is opened or marked ready for review in
+`WAKU_GITHUB_REPOS` is recorded, whoever opened it, but it starts no run: it
+waits for the next digest, so forty pull requests in a day cost one run. Each
+morning that run lists the pull requests recorded since the last digest and
+reads their CI with `github_read`. The digest goes to that one channel without
+a yes. A pull request's title and description come from whoever opened it, so
+the run reads them as data and can call only `github_read` and
+`github_review`. A review is posted as a comment, never as an approval or a
+request for changes, and only after a click on Approve. Waku never merges.
+`waku connections` prints each approver's role on each repository.
 
 ### Slack from a manifest
 
 You create your own Slack app once, from
 [`waku/alwayson/sources/slack-app-manifest.yaml`](../waku/alwayson/sources/slack-app-manifest.yaml).
-The manifest turns Socket Mode on and asks for two bot scopes,
-`app_mentions:read` and `chat:write`, and one event, `app_mention`.
+The manifest turns Socket Mode and interactivity on. Two bot scopes and one
+event are required: `app_mentions:read` to hear a mention, `chat:write` to
+answer in the thread, and the event `app_mention`. Three more scopes are
+optional, and the manifest asks for them:
+
+| Optional scope | With the event | What it gives |
+|---|---|---|
+| `reactions:write` | none | an eyes mark on a message the agent heard, before the answer is ready |
+| `channels:history` | `message.channels` | a reply in a thread of a public channel is heard without a new mention |
+| `groups:history` | `message.groups` | the same in a private channel |
+
+After the agent has answered a mention, a person's later reply in that thread
+is a follow-up: it joins the same conversation and the answer goes to the
+same thread. The agent decides this from its own inbox (an earlier mention it
+stored for that thread), not by reading Slack. A message at the top of a
+channel that does not mention the bot is never answered. With a history
+scope Slack sends the app every message of a channel the bot is in, and the
+agent drops all of them except those follow-ups, in the channels on
+`SLACK_ALLOWED_CHANNELS`.
+
+An app that keeps only the two required scopes still answers mentions. It
+gets no eyes mark and no follow-ups. To add them to an app you already have:
+on "OAuth & Permissions" add the three bot token scopes, on "Event
+Subscriptions" add the bot events `message.channels` and `message.groups`
+and save, reinstall the app to your workspace when Slack asks, and start
+`waku serve` again. The bot token stays the same.
+
+Interactivity carries the PR desk's Approve and Reject buttons over the same
+Socket Mode connection, so it needs no request URL and no other scope. After
+a click, the bot edits the request so its buttons become one line, such as
+"Rejected by ShenSeanChen", and `chat:write` already lets it edit its own
+messages.
 
 1. **Create the app.** At <https://api.slack.com/apps> choose "Create New
    App", then "From a manifest", pick your workspace and paste the file.
@@ -95,7 +162,10 @@ The manifest turns Socket Mode on and asks for two bot scopes,
 
 `waku connections` then checks both tokens with Slack and prints one line. A
 token Slack refuses is named, and so is a scope that is missing: "the bot
-token is missing the scope chat:write". Each person who runs their own agent
+token is missing the scope chat:write". An optional scope that is missing is
+named on the connected line with what you go without, and it is not a
+failure. The check reads scopes only: it cannot see which events the app is
+subscribed to. Each person who runs their own agent
 creates their own app. One public Waku app that a team installs with a click
 needs a server Waku runs, and is not built here.
 
@@ -116,7 +186,9 @@ Which one you use depends on where your agent runs.
 | While your agent is not running | nothing hears a mention: `waku serve` has to be running | the mention is stored and starts your agent |
 
 **Your own app.** Create a Slack app with Socket Mode on, the bot scopes
-`app_mentions:read` and `chat:write`, and the bot event `app_mention`. Install
+`app_mentions:read` and `chat:write`, and the bot event `app_mention`. The
+optional scopes and events in "Slack from a manifest" add the eyes mark and
+follow-ups in a thread. Install
 it to your workspace, `pip install 'waku-agent[slack]'`, and set
 `SLACK_APP_TOKEN` (starts `xapp-`), `SLACK_BOT_TOKEN` (starts `xoxb-`) and
 `SLACK_ALLOWED_CHANNELS`, a comma-separated list of channel ids, in `.env`.
@@ -485,7 +557,7 @@ the session gone at the same moment share one new session.
 
 A server that speaks MCP's authorization spec needs no key at all. `waku mcp
 add <name> <address>` writes this entry and signs in at once. Written by hand,
-it opens your browser on first use:
+sign in with `waku mcp login <name>`:
 
 ```json
 {"servers": [{"name": "waku_memory",
@@ -506,6 +578,17 @@ sign-in does not start, and Waku says which port to free.
 
 `oauth` and `auth_env` are two answers to one question, so naming both is
 refused rather than resolved by precedence.
+
+**A chat turn never opens a browser** (spec 038). Waku refreshes a token on
+its own. When a server has no token, or its sign-in has lapsed and cannot be
+refreshed, the turn leaves that server out and answers with everything else.
+Under the reply one line names the server, once a day at most, and the
+dashboard shows a Sign in button beside it. Telegram, Slack and WhatsApp get
+the same line as text. The browser opens only when you ask: the button, "connect
+<name>" in chat, or `waku mcp login <name>`. The Connections page marks the
+server "needs sign-in". The dashboard also checks every sign-in server in the
+background when it starts, and puts a card at the top of the chat for each
+one that needs you: **Sign in**, or **Not now** to hear about it tomorrow.
 
 ### Which account am I signed in as?
 
