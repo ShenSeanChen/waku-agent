@@ -64,4 +64,18 @@ def test_the_row_offers_only_what_is_missing_and_links_to_ollama():
     assert "Object.keys(MW_INSTALLABLE).filter(n => !have.includes(n))" in row
     assert 'href="https://ollama.com/download"' in row and "noopener" in row
     assert "if (mwInstalling) return;" in row, "one download at a time"
-    assert 'say("Could not install: " + err)' in row, "a failure is said on the page"
+    assert '"Could not install: " + esc(err)' in row, "a failure is said on the page"
+
+
+def test_a_press_asks_before_anything_downloads():
+    ask = JS[JS.index("function mwInstall(name){"):JS.index("function mwInstallNotNow(){")]
+    assert "fetch(" not in ask, "the first press only asks"
+    assert "MW_INSTALLABLE[name]" in ask, "the question names the size"
+    assert 'uiButton("Download"' in ask and 'uiButton("Not now"' in ask
+
+
+def test_a_download_can_be_stopped_from_the_page():
+    go = JS[JS.index("async function mwInstallGo(name){"):JS.index("function mwFillPicker(){")]
+    assert "signal: mwInstallStop.signal" in go
+    assert 'uiButton("Cancel"' in go
+    assert 'e.name === "AbortError"' in go, "a stop is said as a stop, not as an error"

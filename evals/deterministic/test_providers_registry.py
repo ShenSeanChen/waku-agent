@@ -127,6 +127,16 @@ def test_bedrock_is_a_platform_with_awss_own_key_name():
     assert row["claims_families"] is False
     assert row["key_env"] == "AWS_BEARER_TOKEN_BEDROCK"
     assert row["base_url_env"] == "WAKU_BEDROCK_BASE_URL"
-    assert row["base_url"] == "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"
-    assert (row["model"], row["small_model"]) == ("openai.gpt-oss-120b-1:0", "qwen.qwen3-32b-v1:0")
+    assert row["base_url"] == "https://bedrock-mantle.us-east-1.api.aws/v1"
+    assert (row["model"], row["small_model"]) == ("openai.gpt-oss-120b", "qwen.qwen3-32b")
+
+
+def test_bedrock_ids_match_the_address_they_are_sent_to():
+    """bedrock-mantle takes ids without "-1:0" and bedrock-runtime takes them
+    with it. A row naming one address and the other's ids answered 404 on
+    every call to its small model (2026-11-29)."""
+    row = REGISTRY["bedrock"]
+    on_mantle = "bedrock-mantle" in row["base_url"]
+    for key in ("model", "small_model", "flagship", "fast"):
+        assert row[key].endswith(":0") is not on_mantle, (key, row[key])
     assert (LOGOS / "bedrock.svg").exists()

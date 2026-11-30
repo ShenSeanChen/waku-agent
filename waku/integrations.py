@@ -414,13 +414,18 @@ def _integration_from_provider(name: str, provider: Provider) -> Integration:
 
 def _provider_ready(env: Mapping[str, str], name: str, provider: Provider) -> bool:
     """The Connections card's "configured": a key, or for a key_optional row
-    an address or being the chosen provider. Same rule as
-    Provider.has_credentials, read from the env the page passes in."""
+    an address, being the chosen provider, or a server answering at its
+    default address. Same rule as Provider.has_credentials, read from the env
+    the page passes in."""
+    from waku.loop.models import local_server_answers
+
     if env.get(provider.key_env):
         return True
     if not provider.key_optional:
         return False
-    return env.get("WAKU_PROVIDER") == name or bool(provider.base_url_env and env.get(provider.base_url_env))
+    return (env.get("WAKU_PROVIDER") == name
+            or bool(provider.base_url_env and env.get(provider.base_url_env))
+            or local_server_answers(provider.base_url))
 
 
 def provider_integrations() -> tuple[Integration, ...]:

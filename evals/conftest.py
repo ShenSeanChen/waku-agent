@@ -20,3 +20,8 @@ os.environ["WAKU_HOME"] = tempfile.mkdtemp(prefix="waku-evals-")
 # that is set: a maintainer's real tokens never reach Slack from a test.
 os.environ["SLACK_APP_TOKEN"] = ""
 os.environ["SLACK_BOT_TOKEN"] = ""
+
+# Whether a model server answers on this computer depends on the computer: a
+# maintainer with Ollama running would see Local as set up, and CI would not.
+# Off for every test; test_local_server_answers.py turns it on for itself.
+os.environ["WAKU_LOCAL_PROBE"] = "0"

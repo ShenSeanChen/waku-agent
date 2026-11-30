@@ -597,6 +597,27 @@ RESERVED = frozenset({"waku_memory", "treg"})
 COMMAND_REFUSED = ("this takes the address of an MCP server (https://...) or a name on "
                    "the starter list ({names}). A server that is a program on this machine "
                    "is added from the command line only: waku mcp add <name> -- <command>")
+# Services that sign in on their own page in a browser (waku/connect.py).
+# A turn never opens a browser, so connect_tool names the doors a person uses.
+# On 2026-11-29 the model asked to connect treg and was told treg was not on
+# the starter list, though the dashboard's treg card signs in to it.
+OWN_PAGE = {"treg": ("treg", "treg"), "waku-memory": ("Waku Memory", "waku-memory"),
+            "waku_memory": ("Waku Memory", "waku-memory"),
+            "waku memory": ("Waku Memory", "waku-memory"),
+            "google": ("Google Calendar", "google")}
+OWN_PAGE_DOORS = ("Not connected from here: {title} signs in on its own page in a browser, "
+                  "and a reply never opens one. On the computer Waku runs on, type "
+                  "`/connect {key}` in the dashboard chat, or press Sign in on {title}'s card "
+                  "on the Connections page, or run `waku connect {key}` in a terminal.")
+
+
+def own_page(target: str) -> str | None:
+    """What connect_tool answers for a service that signs in on its own page,
+    or None for anything else."""
+    found = OWN_PAGE.get((target or "").strip().lower())
+    return OWN_PAGE_DOORS.format(title=found[0], key=found[1]) if found else None
+
+
 NEEDS_YES = ("{done}: this needs the owner's yes, and this conversation cannot ask for it. "
              "On the computer Waku runs on, run `{command}`, or use the Connections page "
              "of the dashboard.")
@@ -1075,6 +1096,8 @@ def _tools(home: Path, sign_in: Callable) -> list[Tool]:
                 return set_writes(home, name_or_url, allow=writes == "allow")
             except Refused as refused:
                 return f"Not changed: {refused}"
+        if doors := own_page(name_or_url):
+            return doors
         try:
             resolve(name_or_url)
             if not _approved(home):
@@ -1119,8 +1142,9 @@ def _tools(home: Path, sign_in: Callable) -> list[Tool]:
             description=(
                 "Connect an MCP server, so its tools can be used. Use when the user asks "
                 "to connect a service. It takes a name on the starter list ("
-                + ", ".join(starter()) + ") or the server's https address, never a "
-                "command to run. The owner approves it first, and then signs in through "
+                + ", ".join(starter()) + "), treg, waku-memory or google, or the server's "
+                "https address, never a command to run. The owner approves it first, and "
+                "then signs in through "
                 "a link. A sign-in link works once and for a few minutes, so never "
                 "repeat a link from earlier in the conversation: call this tool again "
                 "and it answers with the link that works now. With `writes`, it changes a connected server instead: 'allow' "

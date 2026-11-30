@@ -118,8 +118,9 @@ class Provider:
         """Could this row answer a turn without the person typing a key?
 
         True when its key is set. A key_optional row (a model server on this
-        computer) is also ready once it is the chosen provider or its address
-        is set, because it was never going to have a key.
+        computer) is also ready once it is the chosen provider, its address
+        is set, or a server answers at its default address, because it was
+        never going to have a key.
         """
         if os.getenv(self.key_env, "").strip():
             return True
@@ -127,7 +128,7 @@ class Provider:
             return False
         chosen = os.getenv("WAKU_PROVIDER", "").strip() == name
         address = bool(os.getenv(self.base_url_env, "").strip()) if self.base_url_env else False
-        return chosen or address
+        return chosen or address or local_server_answers(self.base_url)
 
     def catalog_for(self, base_url: str | None) -> str | None:
         """Return the catalog paired with *base_url*'s region."""
@@ -173,6 +174,42 @@ def _provider(row: dict) -> Provider:
 
 
 LOCAL_PLACEHOLDER_KEY = "no-key-needed"
+
+# A model server on this computer counts as set up when it answers at its
+# own default address, so a person who installed Ollama and started it sees
+# Local ready without typing anything (2026-11-29: a fresh install showed
+# Local as not set up and offered no local model). One short request, to
+# this computer only, at most every 30 seconds.
+_ANSWERS_TTL, _ANSWERS_TIMEOUT = 30.0, 0.3
+_answers_cache: dict[str, tuple[float, bool]] = {}
+
+
+def local_server_answers(base_url: str | None) -> bool:
+    """Whether a server on this computer answers `GET <base_url>/models`.
+    False for any other host, always False in a hosted container, where
+    localhost is the container and runs no model server, and never asked
+    when WAKU_LOCAL_PROBE=0."""
+    import time
+    import urllib.parse
+    import urllib.request
+
+    if (not base_url or os.getenv("WAKU_HOSTED", "") == "1"
+            or os.getenv("WAKU_LOCAL_PROBE", "").strip() == "0"):
+        return False
+    host = urllib.parse.urlsplit(base_url).hostname or ""
+    if host not in ("localhost", "127.0.0.1", "::1"):
+        return False
+    now = time.monotonic()
+    cached = _answers_cache.get(base_url)
+    if cached and now - cached[0] < _ANSWERS_TTL:
+        return cached[1]
+    try:
+        with urllib.request.urlopen(base_url.rstrip("/") + "/models", timeout=_ANSWERS_TIMEOUT) as r:
+            ok = 200 <= r.status < 300
+    except Exception:  # noqa: BLE001 - not running is the common answer
+        ok = False
+    _answers_cache[base_url] = (now, ok)
+    return ok
 # The providers.toml row for a model server on this computer.
 LOCAL = "local"
 

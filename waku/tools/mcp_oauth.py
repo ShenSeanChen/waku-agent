@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import socket
 import time
@@ -356,6 +357,24 @@ class SignInNeeded(RuntimeError):
     A turn never opens a browser: the sign-in it would start blocks the whole
     turn for up to SIGN_IN_TIMEOUT, on a page nobody asked for. The server is
     left out of that turn instead, and the person signs in when they choose."""
+
+
+class _QuietSignIn(logging.Filter):
+    """Drop the MCP library's "OAuth flow error" traceback when the error is
+    our own SignInNeeded. The library logs every exception in its sign-in flow
+    with a full traceback, and a lapsed sign-in is not an error: the server is
+    left out of the turn and Waku says so in one line. On 2026-11-29 a lapsed
+    treg sign-in printed a 30-line traceback on every turn. Any other error
+    still logs as before."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        error = record.exc_info[1] if record.exc_info else None
+        return not isinstance(error, SignInNeeded)
+
+
+_SDK_LOGGER = logging.getLogger("mcp.client.auth.oauth2")
+if not any(isinstance(f, _QuietSignIn) for f in _SDK_LOGGER.filters):
+    _SDK_LOGGER.addFilter(_QuietSignIn())
 
 
 class _FileSharedProvider(OAuthClientProvider):
