@@ -12,7 +12,7 @@ import threading
 
 from waku.config import Settings, load_settings
 from waku.db import connect
-from waku.loop import trim
+from waku.loop import prefix, trim
 from waku.loop.agent import LoopResult, Observer, run_loop
 from waku.loop.models import PLATFORM, get_client
 from waku.memory import brain, reports, tool_note
@@ -439,6 +439,19 @@ class Waku:
                        for m in history]
         messages = history + [
             {"role": "user", "content": with_context(user_message, self._turn_context)}]
+
+        # Spec 039 F1: say how large each part of this call is, once a turn.
+        # The trace keeps the record; a hosted container's log gets one line,
+        # because that log is where an operator looks. Counting must never
+        # cost a person their answer.
+        try:
+            record = prefix.sizes(self.tools, self.session.stable_prefix, system, messages)
+            self.tracer.event("prefix", record)
+            if os.getenv("WAKU_HOSTED", "") == "1":
+                # The container sets up no logging, and its output is its log.
+                print(prefix.line(record), flush=True)
+        except Exception:  # noqa: BLE001 - a measurement, never a reason to fail a turn
+            log.debug("prefix sizes could not be counted", exc_info=True)
 
         # Spec 009 A: research starts from what the company brain already
         # knows. The searches run here, before the model's first call, and
