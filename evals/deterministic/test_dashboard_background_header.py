@@ -323,7 +323,7 @@ NETWORK_CALLERS = {
     # and the Run button
     ("model.js", "mwGet"): "background",
     ("model.js", "mwStartRun"): "user",
-    ("model.js", "mwInstall"): "user",        # Install a model: one press, one download
+    ("model.js", "mwInstallGo"): "user",      # Install a model: a press, a yes, one download
     ("model.js", "mwOpenTerminal"): "user",   # the Ollama button: one click, one Terminal
 }
 

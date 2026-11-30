@@ -64,7 +64,10 @@ ollama pull qwen3:8b
 WAKU_PROVIDER=local waku
 ```
 
-Your words stay on your machine. LM Studio, llama.cpp's server and vLLM work
+Your words stay on your machine. With Ollama running at its usual address,
+the Models page shows Local as set up without anything typed: Waku asks
+`http://localhost:11434/v1/models` whether a server answers, on this computer
+only and at most every 30 seconds. `WAKU_LOCAL_PROBE=0` turns that off. LM Studio, llama.cpp's server and vLLM work
 the same way: set `WAKU_LOCAL_BASE_URL` to the server's address, for example
 `http://localhost:1234/v1` for LM Studio. The model must support tool calls,
 because every Waku turn offers tools; `llama3` does not, and the server
@@ -82,12 +85,15 @@ already exported for the AWS CLI works unchanged:
 WAKU_PROVIDER=bedrock waku
 ```
 
-Bedrock answers from us-east-1 by default. Set `WAKU_BEDROCK_BASE_URL` to
-another region's address, for example
-`https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1`. Waku starts on
-`openai.gpt-oss-120b-1:0`; `deepseek.v3.2`, `qwen.qwen3-32b-v1:0`,
+Bedrock answers from `https://bedrock-mantle.us-east-1.api.aws/v1` by
+default. That address lists its models and takes ids without a `-1:0` suffix.
+Waku starts on `openai.gpt-oss-120b`; `deepseek.v3.2`, `qwen.qwen3-32b`,
 `nvidia.nemotron-super-3-120b` and `mistral.devstral-2-123b` each called a
-tool on 2026-11-24 and are one pick away in the Models page. A model has to be
+tool and are one pick away in the Models page. To use a `bedrock-runtime`
+address instead, for example
+`https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1`, set
+`WAKU_BEDROCK_BASE_URL` to it and pick ids with the suffix, such as
+`openai.gpt-oss-120b-1:0`. A model has to be
 enabled in your AWS account before Bedrock answers for it.
 
 ## 3. Open the dashboard

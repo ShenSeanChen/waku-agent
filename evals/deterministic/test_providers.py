@@ -360,8 +360,10 @@ def test_bedrock_prices():
     from waku.ops.pricing import MODEL_PRICING, price_for
 
     expected = {
+        "openai.gpt-oss-120b": (0.15, 0.60),
         "openai.gpt-oss-120b-1:0": (0.15, 0.60),
         "deepseek.v3.2": (0.62, 1.85),
+        "qwen.qwen3-32b": (0.15, 0.60),
         "qwen.qwen3-32b-v1:0": (0.15, 0.60),
         "nvidia.nemotron-super-3-120b": (0.15, 0.65),
         "mistral.devstral-2-123b": (0.40, 2.00),

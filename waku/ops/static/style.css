@@ -1544,3 +1544,15 @@ main h3{font-family:var(--face-mono);font-size:var(--text-xs);color:var(--text-f
 .mw-calc i{font-style:normal;margin-left:var(--spacing)}
 /* A chat bubble that came in from Slack says so, in one small label. */
 .bubble .bubble-src{display:block;font-family:var(--face-mono);font-size:var(--text-xs);letter-spacing:var(--tracking-label);text-transform:uppercase;color:var(--text-faint);margin-bottom:calc(var(--spacing) * 0.5)}
+/* The whole-model map. Between about 700 and 950px the two end boxes kept
+   their 440px and squeezed the row of blocks to one word a line (2026-11-29).
+   The middle now keeps room for its sentence, the ends give way first, and
+   below 940px the map stacks. */
+.mw-maprow > .mw-mid{min-width:240px}
+.mw-maprow > .mw-end.mw-end-box{flex:0 1 auto;min-width:170px}
+@container (max-width:940px){
+  .mw-maprow{flex-direction:column}
+  .mw-maprow > .mw-end.mw-end-box{width:auto;max-width:none}
+  .mw-maprow > .mw-mid{min-width:0}
+  .mw-maprow .mw-map-arr{display:none}
+}

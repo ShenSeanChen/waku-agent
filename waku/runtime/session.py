@@ -127,9 +127,14 @@ class Session:
         parts = [load_soul(self.settings),
                  # the agent should know its own brain — "what model are you?"
                  # is the first question every curious user asks
+                 # A small local model asked "what model are you?" answered
+                 # "Waku" (2026-11-29): the name of the harness, not the model.
+                 # The answer is now spelled out.
                  (f"Your model: you are running on '{self.settings.model}' via the "
                  f"'{self.settings.provider}' provider, inside Waku, a local-first "
-                 f"open-source agent harness (github.com/ShenSeanChen/waku-agent)."),
+                 f"open-source agent harness (github.com/ShenSeanChen/waku-agent). "
+                 f"Waku is the harness, not the model: asked which model you are, "
+                 f"answer '{self.settings.model}'."),
                  LOOKUP_RULE, PLAIN_RULE, SAVE_RULE]
         # Spec 009 E: a call the deployment refuses is a wasted step and, on a
         # metered tenant, a wasted turn. Spec 014: with the person's own treg

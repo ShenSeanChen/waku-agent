@@ -80,8 +80,12 @@ MODEL_PRICING = {
     # current/us-east-1/index.json, published 2026-11-23), read 2026-11-24;
     # deepseek, nemotron and devstral also match aws.amazon.com/bedrock/pricing/.
     # Other regions cost more (Sydney, London), so this is the us-east-1 rate.
+    # One model, two names: bedrock-mantle drops the "-1:0" that
+    # bedrock-runtime wants. The rate is the same.
+    "openai.gpt-oss-120b": (0.15, 0.60),
     "openai.gpt-oss-120b-1:0": (0.15, 0.60),
     "deepseek.v3.2": (0.62, 1.85),
+    "qwen.qwen3-32b": (0.15, 0.60),
     "qwen.qwen3-32b-v1:0": (0.15, 0.60),
     "nvidia.nemotron-super-3-120b": (0.15, 0.65),
     "mistral.devstral-2-123b": (0.40, 2.00),
@@ -120,8 +124,10 @@ MODEL_CUTOFF = {
     "deepseek-v4-flash-free": "2026-04",
     # Amazon Bedrock. Not checked against the makers' model cards yet, so the
     # arena shows a dash rather than a guess.
+    "openai.gpt-oss-120b": None,
     "openai.gpt-oss-120b-1:0": None,
     "deepseek.v3.2": None,
+    "qwen.qwen3-32b": None,
     "qwen.qwen3-32b-v1:0": None,
     "nvidia.nemotron-super-3-120b": None,
     "mistral.devstral-2-123b": None,

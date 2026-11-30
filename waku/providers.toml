@@ -249,12 +249,16 @@ kind = "openai"
 tier = "platform"
 label = "Amazon Bedrock"
 key_env = "AWS_BEARER_TOKEN_BEDROCK"
-base_url = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"
+# bedrock-mantle lists its models at /models and takes ids with no "-1:0"
+# suffix. The bedrock-runtime address takes the suffixed ids instead, so a row
+# that pointed at one and named the other's ids answered 404 (2026-11-29: the
+# retrieval gate failed on every turn for anyone on mantle).
+base_url = "https://bedrock-mantle.us-east-1.api.aws/v1"
 base_url_env = "WAKU_BEDROCK_BASE_URL"
-model = "openai.gpt-oss-120b-1:0"
-small_model = "qwen.qwen3-32b-v1:0"
-flagship = "openai.gpt-oss-120b-1:0"
-fast = "qwen.qwen3-32b-v1:0"
+model = "openai.gpt-oss-120b"
+small_model = "qwen.qwen3-32b"
+flagship = "openai.gpt-oss-120b"
+fast = "qwen.qwen3-32b"
 claims_families = false
 key_url = "https://us-east-1.console.aws.amazon.com/bedrock/home?region=us-east-1#/api-keys"
 price = [0.15, 0.6]

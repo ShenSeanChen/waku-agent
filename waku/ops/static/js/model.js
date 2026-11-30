@@ -244,24 +244,37 @@ function mwLookInsideLine(d){
   // One press installs a model through Ollama. Ollama itself is a download.
   const offer = Object.keys(MW_INSTALLABLE).filter(n => !have.includes(n));
   const install = `<div class="mw-install"><span class="meta">Install a model:</span>${offer.map(n =>
-    uiButton(`${esc(n)} <span class="mw-soft">${MW_INSTALLABLE[n]}</span>`, {size: "sm", onclick: "mwInstall(this.dataset.model, this)",
+    uiButton(`${esc(n)} <span class="mw-soft">${MW_INSTALLABLE[n]}</span>`, {size: "sm", onclick: "mwInstall(this.dataset.model)",
       attrs: `data-model="${esc(n)}"`, title: "Download this model with Ollama"})).join("")}
     <a class="meta" href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">No Ollama yet? Download it first</a>
     <span class="meta" id="mw-install-msg"></span></div>`;
   return inside + install;
 }
 const MW_INSTALLABLE = {"qwen3:8b": "5.2 GB", "deepseek-r1:8b": "5.2 GB", "llama3.2:3b": "2.0 GB"};
-let mwInstalling = false;
-async function mwInstall(name, btn){
+let mwInstalling = false, mwInstallStop = null;
+// A press asks first: the download is gigabytes on this computer's disk. The
+// question and the Cancel button sit where the progress is shown.
+function mwInstallSay(html){ const e = document.getElementById("mw-install-msg"); if (e) e.innerHTML = html; }
+function mwInstall(name){
+  if (mwInstalling || !MW_INSTALLABLE[name]) return;
+  editing = true;   // hold the page's own refresh while the question is open
+  mwInstallSay(`Download ${esc(name)}, ${MW_INSTALLABLE[name]}, to this computer with Ollama? `
+    + uiButton("Download", {size: "sm", onclick: "mwInstallGo(this.dataset.model)", attrs: `data-model="${esc(name)}"`})
+    + " " + uiButton("Not now", {level: "tertiary", size: "sm", onclick: "mwInstallNotNow()"}));
+}
+function mwInstallNotNow(){ editing = false; mwInstallSay(""); }
+function mwInstallCancel(){ if (mwInstallStop) mwInstallStop.abort(); }
+async function mwInstallGo(name){
   if (mwInstalling) return;
   mwInstalling = true; editing = true;   // hold the page's own refresh while it downloads
-  const say = t => { const e = document.getElementById("mw-install-msg"); if (e) e.textContent = t; };
-  if (btn) btn.disabled = true;
+  mwInstallStop = new AbortController();
+  const cancel = " " + uiButton("Cancel", {level: "tertiary", size: "sm", onclick: "mwInstallCancel()"});
+  const say = t => mwInstallSay(esc(t) + cancel);
   say(`Starting ${name}...`);
-  let err = "";
+  let err = "", stopped = false;
   try {
     const r = await fetch("/api/weights/do", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({action: "pull", model: name})});
+      body: JSON.stringify({action: "pull", model: name}), signal: mwInstallStop.signal});
     if (!r.ok && !r.body){ throw new Error(r.statusText); }
     const reader = r.body.getReader(), dec = new TextDecoder();
     let buf = "";
@@ -278,9 +291,12 @@ async function mwInstall(name, btn){
         say(j.total ? `${name}: ${Math.floor((j.completed || 0) / j.total * 100)}% of ${(j.total / 1e9).toFixed(1)} GB` : `${name}: ${j.status || ""}`);
       }
     }
-  } catch (e){ err = e.message || String(e); }
-  mwInstalling = false; editing = false;
-  if (err){ say("Could not install: " + err); if (btn) btn.disabled = false; return; }
+  } catch (e){
+    if (e.name === "AbortError") stopped = true; else err = e.message || String(e);
+  }
+  mwInstalling = false; editing = false; mwInstallStop = null;
+  if (stopped){ mwInstallSay(`Stopped. Pressing ${esc(name)} again picks up where it stopped.`); return; }
+  if (err){ mwInstallSay("Could not install: " + esc(err)); return; }
   mwModels = null; mwFilesAsked = false; render();
 }
 function mwFillPicker(){
