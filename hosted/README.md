@@ -1083,6 +1083,17 @@ which holds the platform key and nothing else does:
   `allowed` keeps the earlier rule: a Free person at zero is refused, and a Pro
   person may go below zero. When Waku Memory cannot be reached, the $1 cap is
   the only limit.
+- **The balance has to cover the call.** A person with 4,300 credits left is
+  refused a call whose worst case is 12,972 credits (120,000 counted input
+  tokens and 8,192 of output on Sonnet 5.5), with the same `credits_used_up`
+  answer. The worst case is the one the $1 cap reserves, converted at 37,500
+  credits a dollar (`hosted/proxy/credits.py`, equal to Waku Memory's
+  `CREDITS_PER_USD`). The proxy subtracts two amounts from `credits_left`
+  first: what the person's other calls in flight hold, so parallel calls
+  cannot pass on the same credits, and what it charged since the cached
+  balance was read, so a turn of several calls cannot overspend a minute-old
+  balance. A Pro person on an older Waku Memory without `allowed` is not
+  checked this way, because that Waku Memory lets them go below zero.
 - **What a turn cost.** Each model call from a container carries
   `X-Waku-Turn: <turn_id>`, which the proxy reads and never forwards to
   Anthropic. For one hour, in memory, the proxy keeps each turn's settled
