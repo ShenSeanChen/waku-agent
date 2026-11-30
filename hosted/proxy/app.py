@@ -420,14 +420,16 @@ class MeteringProxy:
         """What the reservation may count as served by the prompt cache.
 
         A call with a breakpoint reads the prefix the tenant's last call on
-        this model read or wrote, if that was within CACHE_SECONDS; with none
-        known, it may write the cache. A call without a breakpoint reads
-        nothing from it."""
+        this model read or wrote, if that was within CACHE_SECONDS, and may
+        write the rest of its input up to its last breakpoint: the agent puts
+        one on the conversation so far, so every call writes the tool results
+        the call before it added. A call without a breakpoint reads nothing
+        from the cache and writes nothing to it."""
         if not asks_cache(body):
             return {}
         seen = self._cached.get((tenant, model))
         if seen is not None and self._monotonic() - seen[1] < CACHE_SECONDS:
-            return {"cached_tokens": seen[0]}
+            return {"cached_tokens": seen[0], "writes_cache": True}
         return {"writes_cache": True}
 
     def _remember_cache(self, tenant: str, model: str, usage: dict) -> None:

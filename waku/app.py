@@ -483,11 +483,12 @@ class Waku:
                 # read is cut to its opening (waku/loop/trim.py)
                 trim=trim.chain(reports.shrink_read, trim.shrink_seen),
                 before_tool=self._before_tool(notify),
-                # Spec 039 B3: the hosted free tier's proxy takes one prompt-
-                # cache breakpoint, after the part of the system prompt that
-                # does not change. Every other provider gets one string, as
-                # before: not every endpoint that speaks Anthropic's format
-                # accepts cache_control.
+                # Spec 039 B3: on the hosted free tier the loop marks the
+                # tools, the system prompt and the conversation so far for
+                # Anthropic's prompt cache, starting from the part of the
+                # system prompt that does not change. Every other provider
+                # gets one string, as before: not every endpoint that speaks
+                # Anthropic's format accepts cache_control.
                 cache_prefix=(self.session.stable_prefix
                               if self.settings.provider == PLATFORM else ""),
             )
