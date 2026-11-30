@@ -578,7 +578,10 @@ shows those instead. A proxy that does not know the turn leaves the estimate.
 - `waku/tools/` — what the agent can call: `calendar.py`, `google_calendar.py`,
   `apple.py`, `notes.py`, `messages.py`, `schedule.py`, `search.py`, `github.py`,
   `workspace.py`, `memory_admin.py`, the MCP client and `experimental.py`.
-  `registry.py` decides which are on.
+  `registry.py` decides which are on and which the model is shown. A
+  connected MCP server's tools, Waku Memory's aside, are shown only after
+  the model calls `load_tools` with that service in the turn
+  (`on_demand.py`, spec 039 F2); `WAKU_TOOLS_ON_DEMAND=0` shows them all.
 - `waku/memory/` — semantic (FTS5), episodic and procedural (SKILL.md) memory,
   plus `retrieval_gate.py` (hero 1: does this turn need memory?) and
   `consolidation.py` (every N exchanges), `reports.py` (a research report
