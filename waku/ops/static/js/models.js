@@ -5,9 +5,9 @@
 async function saveSettings(){
   const experimental = document.getElementById("set-experimental")?.value;
   const graph_workflows = document.getElementById("set-graph-workflows")?.value;
-  document.getElementById("set-msg").textContent = "switching…";
+  document.getElementById("set-msg").textContent = tr("switching…");
   const r = await postJSON("/api/settings", {experimental, graph_workflows});
-  document.getElementById("set-msg").textContent = r.error ? ("Error: "+r.error) : "Saved.";
+  document.getElementById("set-msg").textContent = r.error ? tr("Error: {err}", {err: r.error}) : tr("Saved.");
 }
 function markEditing(){ editing = true; }
 
@@ -268,7 +268,7 @@ function modelsGrid(d){
   ];
   const known = new Set(tiers.map(([key]) => key));
   const section = (title, about, cards, after = "") => `<div style="margin-bottom:var(--space-6)">
-      <h2>${esc(title)}</h2>${about ? `<p class="meta" style="margin:0 0 var(--space-3)">${esc(about)}</p>` : ""}
+      <h2>${esc(tr(title))}</h2>${about ? `<p class="meta" style="margin:0 0 var(--space-3)">${esc(tr(about))}</p>` : ""}
       <div class="provgrid">${cards}</div>${after}</div>`;
   return tiers.map(([key, title, about]) => {
     const rows = providers.filter(p => (known.has(p.tier) ? p.tier : "maker") === key);
@@ -287,9 +287,8 @@ function jevCard(d){
   const act = (label, onclick) => uiButton(label, {level: "secondary", size: "sm", onclick});
   return uiCard(`
     <div class="provstatus"><span class="provdot" style="background:${
-      ready ? "var(--ok)" : "var(--bad)"}"></span>${ready ? "key set" : "no key"}</div>
-    <p class="muted">Answers typed questions in the Judgment race. Get a key at
-      ${uiLink("typesafe.ai", "https://typesafe.ai")}.</p>
+      ready ? "var(--ok)" : "var(--bad)"}"></span>${esc(tr(ready ? "key set" : "no key"))}</div>
+    <p class="muted">${tr("Answers typed questions in the Judgment race. Get a key at {link}.", {link: uiLink("typesafe.ai", "https://typesafe.ai")})}</p>
     <div class="provactions">${act(ready ? "replace key" : "add key", "openJevKey()")}</div>`,
     {title: "TypeSafe (Jev)", cls: "provcard"});
 }
@@ -302,13 +301,12 @@ function openJevKey(){
   openDialog(`
       <div class="u dialog-head" style="display:flex;justify-content:space-between;align-items:center">
         <b>TypeSafe (Jev)</b>${uiButton("\u2715", {level: "tertiary", size: "sm",
-          onclick: "closeDialog()", attrs: 'aria-label="close"'})}</div>
-      <label class="fld"><span>API key <span class="meta">(TYPESAFE_API_KEY)</span>
+          onclick: "closeDialog()", attrs: `aria-label="${esc(tr("close"))}"`})}</div>
+      <label class="fld"><span>${esc(tr("API key"))} <span class="meta">(TYPESAFE_API_KEY)</span>
         ${set ? uiBadge("set", "ok") : uiBadge("not set", "neutral")}</span>
         <input type="password" id="jev-key" autocomplete="off"
-               placeholder="${set ? "key on file — blank keeps it" : "paste key"}"></label>
-      <p class="meta">Written to your own <code>.env</code>. It is sent to
-        api.typesafe.ai and nowhere else.</p>
+               placeholder="${esc(tr(set ? "key on file — blank keeps it" : "paste key"))}"></label>
+      <p class="meta">${tr("Written to your own {env}. It is sent to api.typesafe.ai and nowhere else.", {env: "<code>.env</code>"})}</p>
       <div id="jev-key-msg" class="meta"></div>
       <div class="dialog-foot">
         ${uiButton("Save", {level: "primary", onclick: "saveJevKey()", attrs: 'id="jev-save"'})}
@@ -333,7 +331,7 @@ function providerCard(p, st){
   return uiCard(`
     ${current ? `<span class="prov-current">${uiBadge("current", "ok")}</span>` : ""}
     <img class="provlogo" src="/static/logos/${esc(p.key)}.svg" alt="" onerror="this.style.display='none'">
-    <div class="provstatus"><span class="provdot" style="background:${dot}"></span>${status}</div>
+    <div class="provstatus"><span class="provdot" style="background:${dot}"></span>${esc(tr(status))}</div>
     <div class="provactions">
       ${act("edit", `openProviderModal('${esc(p.key)}')`)}
       ${status === "configured" ? act("enable", `toggleProvider('${esc(p.key)}',false)`) : ""}
@@ -345,7 +343,7 @@ function providerCard(p, st){
 // provider just leaves/enters the available list.
 async function toggleProvider(provider, disabled){
   const r = await postJSON("/api/providers", {provider, disabled});
-  if (!r.ok) alert(r.error || "update failed");
+  if (!r.ok) alert(r.error || tr("update failed"));
   else { editing = false; await refresh(); }
 }
 
@@ -362,23 +360,23 @@ function openProviderModal(provider){
   const baseField = (p.fields || []).find(field => field.name.endsWith("_BASE_URL"));
   const selectedBaseUrl = current && st.base_url ? st.base_url : (baseField?.value || "");
   const keyLabel = server
-    ? `<label class="fld"><span>API key <span class="meta">(optional, only if your server asks for one)</span>
-        ${f.configured ? uiBadge("set ····" + esc(f.last4 || ""), "ok") : ""}</span>
-        <input type="password" id="pm-key" placeholder="${f.configured ? "key on file — blank keeps it" : "leave blank for Ollama or LM Studio"}"></label>`
-    : `<label class="fld"><span>API key <span class="meta">(${esc(f.name || "")})</span>
-        ${f.configured ? uiBadge("set ····" + esc(f.last4 || ""), "ok")
+    ? `<label class="fld"><span>${esc(tr("API key"))} <span class="meta">${esc(tr("(optional, only if your server asks for one)"))}</span>
+        ${f.configured ? uiBadge(`${tr("set")} ····${esc(f.last4 || "")}`, "ok") : ""}</span>
+        <input type="password" id="pm-key" placeholder="${esc(tr(f.configured ? "key on file — blank keeps it" : "leave blank for Ollama or LM Studio"))}"></label>`
+    : `<label class="fld"><span>${esc(tr("API key"))} <span class="meta">(${esc(f.name || "")})</span>
+        ${f.configured ? uiBadge(`${tr("set")} ····${esc(f.last4 || "")}`, "ok")
                        : uiBadge("not set", "neutral")}</span>
-        <input type="password" id="pm-key" placeholder="${f.configured ? "key on file — blank keeps it" : "paste key"}"></label>`;
+        <input type="password" id="pm-key" placeholder="${esc(tr(f.configured ? "key on file — blank keeps it" : "paste key"))}"></label>`;
   const serverField = server ? `
-      <p class="meta" style="margin:0">Runs a model on this computer with Ollama, LM Studio, llama.cpp or vLLM. What you type stays on this machine.</p>
-      <label class="fld"><span>Server address <span class="meta">(Ollama: localhost:11434/v1 · LM Studio: localhost:1234/v1)</span></span>
+      <p class="meta" style="margin:0">${esc(tr("Runs a model on this computer with Ollama, LM Studio, llama.cpp or vLLM. What you type stays on this machine."))}</p>
+      <label class="fld"><span>${esc(tr("Server address"))} <span class="meta">(Ollama: localhost:11434/v1 · LM Studio: localhost:1234/v1)</span></span>
         <input type="text" id="pm-base-url" value="${escAttr(selectedBaseUrl)}" onfocus="markEditing()"></label>` : "";
   const d = openDialog(`
       <div class="u dialog-head" style="display:flex;justify-content:space-between;align-items:center">
-        <b>${esc(p.name)}</b>${uiButton("✕", {level: "tertiary", size: "sm", onclick: "closeProviderModal()", attrs: 'aria-label="close"'})}</div>
+        <b>${esc(p.name)}</b>${uiButton("✕", {level: "tertiary", size: "sm", onclick: "closeProviderModal()", attrs: `aria-label="${esc(tr("close"))}"`})}</div>
       ${serverField}
       ${keyLabel}
-      ${baseField && !server ? `<label class="fld"><span>Base URL <span class="meta">(select the API key's region)</span></span>
+      ${baseField && !server ? `<label class="fld"><span>${esc(tr("Base URL"))} <span class="meta">${esc(tr("(select the API key's region)"))}</span></span>
         <select id="pm-base-url" onfocus="markEditing()">
           ${(baseField.options || []).map((url, index) => {
             const label = (baseField.option_labels || [])[index];
@@ -386,8 +384,8 @@ function openProviderModal(provider){
           }).join("")}
         </select></label>` : ""}
       ${current ? `
-      ${renderModelPicker("pm-model", "Main model (runs the loop; needs tool calling)", st.model || "")}
-      ${renderModelPicker("pm-small-model", "Gate / summary model", st.small_model || "")}` : ""}
+      ${renderModelPicker("pm-model", tr("Main model (runs the loop; needs tool calling)"), st.model || "")}
+      ${renderModelPicker("pm-small-model", tr("Gate / summary model"), st.small_model || "")}` : ""}
       <span class="meta" id="pm-msg"></span>
       <div class="dialog-foot">
         ${!current ? uiButton("Set as current provider", {level: "secondary", onclick: `makeCurrentProvider('${esc(provider)}')`, attrs: 'id="pm-make-current"'}) : ""}
@@ -412,7 +410,7 @@ function closeProviderModal(){
 // or its defaults when there is no catalog. Manual typing always still works.
 async function loadModalModels(provider){
   setupModelPickers([], provider);
-  setModelPickerMeta("Loading models…");
+  setModelPickerMeta(tr("Loading models…"));
   let data;
   try {
     const response = await fetch("/api/models?provider=" + encodeURIComponent(provider));
@@ -424,10 +422,10 @@ async function loadModalModels(provider){
   setupModelPickers(data.models || [], provider);
   if (!data.listed){
     setModelPickerMeta(data.error && !(data.models || []).length
-      ? "Could not load catalog — you can still type any model id."
+      ? tr("Could not load catalog — you can still type any model id.")
       : data.error
-        ? "Could not load catalog — showing defaults only."
-      : "Live catalog unavailable — showing defaults.");
+        ? tr("Could not load catalog — showing defaults only.")
+      : tr("Live catalog unavailable — showing defaults."));
   }
 }
 
@@ -450,7 +448,7 @@ function renderModelPicker(id, label, value){
             attrs: `aria-label="toggle models" aria-controls="${escAttr(id)}-list" aria-expanded="false"`})}
       </div>
       <div class="model-picker-list" id="${escAttr(id)}-list" role="listbox">
-        <input type="text" class="model-picker-search" id="${escAttr(id)}-search" placeholder="filter models..." autocomplete="off" aria-label="filter models" oninput="filterModelPicker('${escAttr(id)}')" onfocus="markEditing()" onclick="event.stopPropagation()">
+        <input type="text" class="model-picker-search" id="${escAttr(id)}-search" placeholder="${escAttr(tr("filter models..."))}" autocomplete="off" aria-label="${escAttr(tr("filter models"))}" oninput="filterModelPicker('${escAttr(id)}')" onfocus="markEditing()" onclick="event.stopPropagation()">
         <div class="model-picker-items" id="${escAttr(id)}-items"></div>
         <div class="model-picker-meta" id="${escAttr(id)}-meta" aria-live="polite"></div>
       </div>
@@ -543,8 +541,8 @@ function renderModelPickerItems(id, query){
   const filtered = _modalModels.filter(m => (m.id || "").toLowerCase().includes(query));
   itemsBox.innerHTML = filtered.map((m, index) => `<div class="model-picker-item${index === 0 ? " active" : ""}" role="option" data-model="${escAttr(m.id)}">${esc(m.id)}</div>`).join("");
   if (metaBox){
-    if (_modalModels.length === 0) metaBox.textContent = "No models loaded — you can still type any model id.";
-    else if (filtered.length === 0) metaBox.textContent = `No models match "${query}".`;
+    if (_modalModels.length === 0) metaBox.textContent = tr("No models loaded — you can still type any model id.");
+    else if (filtered.length === 0) metaBox.textContent = tr('No models match "{q}".', {q: query});
     else metaBox.textContent = "";
   }
 }
@@ -574,13 +572,13 @@ function setProviderModalBusy(activeId, busy){
     if (!button.dataset.label) button.dataset.label = button.textContent;
     button.disabled = busy;
     button.textContent = busy && id === activeId
-      ? (id === "pm-make-current" ? "Switching…" : "Saving…")
+      ? (id === "pm-make-current" ? tr("Switching…") : tr("Saving…"))
       : button.dataset.label;
   });
   if (busy){
     const msg = document.getElementById("pm-msg");
     if (msg) msg.textContent = activeId === "pm-make-current"
-      ? "Switching provider…" : "Saving and validating changes…";
+      ? tr("Switching provider…") : tr("Saving and validating changes…");
   }
 }
 
@@ -592,7 +590,7 @@ async function submitProviderModal(provider, payload, activeId){
   if (!r.ok){
     setProviderModalBusy(activeId, false);
     const msg = document.getElementById("pm-msg");
-    if (msg) msg.textContent = r.error || "update failed";
+    if (msg) msg.textContent = r.error || tr("update failed");
     return;
   }
   editing = false;

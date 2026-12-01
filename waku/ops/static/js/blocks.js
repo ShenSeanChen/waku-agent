@@ -115,9 +115,9 @@ function chartBlock(json){
 
 // Yes, No, Unknown or the text: each mark is a word, never colour alone.
 function compareMark(cell){
-  if (cell === true) return `<span class="rb-yes">Yes</span>`;
-  if (cell === false) return `<span class="rb-no">No</span>`;
-  if (cell === null) return `<span class="rb-unknown">Unknown</span>`;
+  if (cell === true) return `<span class="rb-yes">${esc(tr("Yes"))}</span>`;
+  if (cell === false) return `<span class="rb-no">${esc(tr("No"))}</span>`;
+  if (cell === null) return `<span class="rb-unknown">${esc(tr("Unknown"))}</span>`;
   return esc(cell);
 }
 
@@ -134,7 +134,7 @@ function compareBlock(json){
     return [esc(r.name), ...cells.map(compareMark)];
   });
   if (rows.includes(null)) return null;
-  return `<div class="rb-compare">${uiTable([`<span class="rb-sr">Name</span>`, ...json.columns.map(esc)], rows)}</div>`;
+  return `<div class="rb-compare">${uiTable([`<span class="rb-sr">${esc(tr("Name"))}</span>`, ...json.columns.map(esc)], rows, {rawCols: true})}</div>`;
 }
 
 function timelineBlock(json){
@@ -171,6 +171,6 @@ function sourcesBlock(json){
   if (items.includes(null)) return null;
   // Labelled "treg cost", never a total: the model's own cost is not in
   // Sources, and the turn's receipt is the one place a total is shown.
-  const total = paid ? `<div class="rb-note">treg cost ${money(spent)} over ${paid} ${paid === 1 ? "call" : "calls"}.</div>` : "";
+  const total = paid ? `<div class="rb-note">${esc(tr(paid === 1 ? "treg cost {cost} over {n} call." : "treg cost {cost} over {n} calls.", {cost: money(spent), n: paid}))}</div>` : "";
   return `<ol class="rb-sources">${items.join("")}</ol>${total}`;
 }

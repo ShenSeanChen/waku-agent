@@ -22,8 +22,9 @@ function applyTheme(t){
   else document.documentElement.dataset.theme = t;
   const b = document.getElementById("theme-toggle");
   if (b){
-    b.setAttribute("aria-label", THEME_LABEL[t]);
-    b.title = THEME_LABEL[t];
+    const label = tr(THEME_LABEL[t]);
+    b.setAttribute("aria-label", label);
+    b.title = label;
     b.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">${THEME_ICON[t]}</svg>`;
   }
 }

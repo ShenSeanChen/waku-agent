@@ -216,6 +216,7 @@ window.addEventListener("message", acceptParentMessage);
 
 // --- bootstrap --------------------------------------------------------------
 applyTheme(consoleTheme || currentTheme());
+if (typeof initLang === "function") initLang();
 watchSlots();
 wireComposer();
 syncChatLogs();
