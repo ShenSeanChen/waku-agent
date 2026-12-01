@@ -507,8 +507,8 @@ def test_not_allowed_without_a_notice_gets_the_plans_sentence(tmp_path, plan, se
     assert status == 403 and body["error"]["message"] == sentence
 
 
-def test_allowed_is_served_even_at_zero(tmp_path):
-    status, _, sent = _refused(FakeWallet(plan="free", left=0, allowed=True), tmp_path)
+def test_allowed_with_credits_that_cover_the_call_is_served(tmp_path):
+    status, _, sent = _refused(FakeWallet(plan="free", left=1000, allowed=True), tmp_path)
     assert status == 200 and len(sent) == 1
 
 

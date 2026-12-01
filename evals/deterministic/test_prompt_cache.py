@@ -8,20 +8,23 @@ cached. Now:
   1. The system prompt puts what does not change first (SOUL.md, the model
      line, the harness rules) and the time, the retrieved memory and the
      matched skills after it. `Session.stable_prefix` is that first part.
-  2. On the hosted free tier (`waku-platform`), the loop sends the system
-     prompt as two text blocks with one `cache_control` breakpoint at the end
-     of the stable part. Anthropic renders the tools before the system
-     prompt, so the tool schemas are in the cached prefix too.
+  2. On the hosted free tier (`waku-platform`), every call carries four
+     `cache_control` breakpoints, Anthropic's most: the last tool, the end of
+     the stable part of the system prompt, the end of the system prompt, and
+     the message before the newest user message. Before 2026-11-30 only the
+     second was sent, so the conversation was re-sent at full input price on
+     every call of a turn; one long turn's call cost 13,097 credits.
   3. Every other provider gets the system prompt as one string, as before.
   4. Each `llm` event reports the call's cache read and cache write tokens.
 """
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 from evals.helpers import ScriptedClient, make_waku, response, text_block, tool_block
-from waku.loop.agent import LIMIT_NOTE, run_loop
+from waku.loop.agent import LIMIT_NOTE, cached_messages, run_loop
 from waku.runtime.session import Session
 from waku.tools.registry import Tool, ToolRegistry
 
@@ -82,7 +85,7 @@ def test_the_stable_prefix_is_the_same_for_two_different_questions(tmp_path):
 # --- 2 and 3. the breakpoint ------------------------------------------------------------
 
 
-def test_with_a_cache_prefix_the_loop_sends_two_blocks_and_one_breakpoint():
+def test_with_a_cache_prefix_the_system_prompt_is_two_blocks_each_with_a_breakpoint():
     client = Recording([response([tool_block("search", {}, "tu_1")], "tool_use"),
                         response([text_block("done")])])
     run_loop(client, "m", "Soul.\nRules.\nRight now it is 09:14.",
@@ -91,7 +94,7 @@ def test_with_a_cache_prefix_the_loop_sends_two_blocks_and_one_breakpoint():
     for call in client.calls:
         assert call["system"] == [
             {"type": "text", "text": "Soul.\nRules.", "cache_control": BREAKPOINT},
-            {"type": "text", "text": "\nRight now it is 09:14."}]
+            {"type": "text", "text": "\nRight now it is 09:14.", "cache_control": BREAKPOINT}]
     assert client.calls[0]["tools"] == client.calls[1]["tools"]
 
 
@@ -117,6 +120,7 @@ def test_the_tools_off_answer_after_the_limit_keeps_the_breakpoint():
     final = client.calls[-1]["system"]
     assert final[0] == {"type": "text", "text": "Soul.", "cache_control": BREAKPOINT}
     assert final[-1] == {"type": "text", "text": f"\n\n{LIMIT_NOTE}"}
+    assert _breakpoints(client.calls[-1]) == 4
 
 
 def _turn_calls(tmp_path, provider: str) -> list[dict]:
@@ -168,3 +172,90 @@ def test_a_provider_that_reports_no_cache_fields_reports_zero():
              observer=lambda kind, ev: events.append((kind, ev)))
     usage = next(ev["usage"] for kind, ev in events if kind == "llm")
     assert usage == {"in": 0, "out": 0, "cache_read": 0, "cache_write": 0}
+
+
+# --- 5. the tools and the conversation are cached too (2026-11-30) ------------------------
+
+
+def _breakpoints(call: dict) -> int:
+    return json.dumps(call, default=vars).count('"cache_control"')
+
+
+def _where(call: dict) -> dict:
+    """Which parts of one call carry a breakpoint."""
+    marked = [i for i, m in enumerate(call["messages"])
+              if not isinstance(m["content"], str)
+              and any("cache_control" in b for b in m["content"] if isinstance(b, dict))]
+    return {"last_tool": "cache_control" in call["tools"][-1],
+            "other_tools": any("cache_control" in t for t in call["tools"][:-1]),
+            "system": [("cache_control" in b) for b in call["system"]],
+            "messages": marked}
+
+
+def _registry_of_two() -> ToolRegistry:
+    registry = _registry()
+    registry.register(Tool(name="fetch", description="fetch",
+                           input_schema={"type": "object", "properties": {}},
+                           fn=lambda **_: "page"))
+    return registry
+
+
+def test_each_cached_call_carries_four_breakpoints_in_the_four_places():
+    """History of one earlier exchange, then two loop calls. The first call
+    marks the earlier reply (index 1); the second marks the assistant's
+    tool_use (index 3), the message before the tool results it has not read."""
+    history = [{"role": "user", "content": "earlier question"},
+               {"role": "assistant", "content": "earlier answer"},
+               {"role": "user", "content": "find it"}]
+    client = Recording([response([tool_block("search", {}, "tu_1")], "tool_use"),
+                        response([text_block("done")])])
+    run_loop(client, "m", "Soul.\nnow", history, _registry_of_two(), cache_prefix="Soul.")
+    for call in client.calls:
+        assert _breakpoints(call) == 4
+    first, second = (_where(c) for c in client.calls)
+    assert first == {"last_tool": True, "other_tools": False, "system": [True, True],
+                     "messages": [1]}
+    assert second["messages"] == [3]
+    assert second["last_tool"] and second["system"] == [True, True]
+    assert client.calls[1]["messages"][3]["content"][-1] == {
+        "type": "tool_use", "id": "tu_1", "name": "search", "input": {},
+        "cache_control": BREAKPOINT}
+
+
+def test_the_breakpoints_are_on_copies_and_the_turns_own_messages_stay_clean():
+    history = [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"},
+               {"role": "user", "content": "again"}]
+    registry = _registry()
+    client = Recording([response([text_block("done")])])
+    run_loop(client, "m", "Soul.\nnow", history, registry, cache_prefix="Soul.")
+    assert "cache_control" not in json.dumps(history, default=vars)
+    assert "cache_control" not in json.dumps(registry.schemas())
+
+
+def test_a_breakpoint_skips_thinking_and_empty_text():
+    """Anthropic refuses cache_control on a thinking block and on empty text,
+    so the breakpoint goes on the last block that may carry one."""
+    messages = [{"role": "user", "content": "q"},
+                {"role": "assistant", "content": [
+                    {"type": "text", "text": "answer"},
+                    {"type": "thinking", "thinking": "hm", "signature": "s"},
+                    {"type": "text", "text": ""}]},
+                {"role": "user", "content": "again"}]
+    marked = cached_messages(messages)[1]["content"]
+    assert [("cache_control" in b) for b in marked] == [True, False, False]
+
+
+def test_with_only_the_newest_message_nothing_in_the_conversation_is_marked():
+    messages = [{"role": "user", "content": "first message"}]
+    assert cached_messages(messages) is messages
+
+
+def test_a_laptop_turn_carries_no_breakpoint_anywhere(tmp_path):
+    calls = _turn_calls(tmp_path, "anthropic")
+    assert all(_breakpoints(c) == 0 for c in calls)
+
+
+def test_a_hosted_turn_never_carries_more_than_four_breakpoints(tmp_path):
+    calls = _turn_calls(tmp_path, "waku-platform")
+    assert calls and all(_breakpoints(c) <= 4 for c in calls)
+    assert all(_where(c)["last_tool"] for c in calls)

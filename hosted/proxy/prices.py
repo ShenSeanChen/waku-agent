@@ -55,9 +55,9 @@ def worst_case(model: str, *, input_tokens: int, max_tokens: int,
     Spec 039 B2. `cached_tokens` are the input tokens a warm prompt cache will
     serve, reserved at the cache read price, so a person near their limit is
     not refused for tokens that cost a twentieth of the input price. When the
-    call carries a breakpoint and no warm cache is known (`writes_cache`), the
-    rest may be written to the cache at 1.25x input, above the 10% margin, so
-    it is reserved at the write price."""
+    call carries a breakpoint (`writes_cache`), the input the cache does not
+    serve may be written to it at 1.25x input, above the 10% margin, so it is
+    reserved at the write price."""
     price = PRICES[model]
     cached = max(0, min(cached_tokens, input_tokens))
     rest_rate = INPUT_MARGIN * price.input

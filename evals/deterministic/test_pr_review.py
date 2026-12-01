@@ -473,6 +473,10 @@ def _answer(home, conn, clock, monkeypatch, roles, **click):
     from waku.alwayson.worker import Worker
 
     _desk_env(monkeypatch)
+    # The review tool queues the comment with the outbox's wall clock. Pin it
+    # to the test's clock, or once real time passes MONDAY the comment is due
+    # "later" and the last dispatch never sends it.
+    monkeypatch.setattr(outbox, "utc_now", clock)
     permissions = PermissionGh(roles)
     monkeypatch.setattr(github, "_run", permissions)
     run_id = _park_review(home, conn, clock)

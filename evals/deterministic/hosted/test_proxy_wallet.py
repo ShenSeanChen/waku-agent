@@ -139,3 +139,35 @@ def test_an_unknown_plan_is_an_unread_balance_so_the_dollar_cap_applies():
 
     verdict = asyncio.run(app.wallet_verdict(Unknown(), KEY, 0.0))
     assert verdict.kind == app.NO_BALANCE
+
+
+def test_a_charge_counts_against_the_cached_balance_until_a_read_includes_it():
+    """A $0.01 charge is 375 credits. While Waku Memory has not answered it,
+    the cached 1,000 carries charged_since 375; once it has, the next read
+    is fresh and the charge is in credits_left, so it no longer counts. A
+    charge Waku Memory refuses never took anything."""
+    landed = asyncio.Event()
+    status = iter([200, 400])
+
+    async def balance(request):
+        return web.json_response({"plan": "pro", "credits_left": 1000, "allowed": True})
+
+    async def charge(request):
+        await landed.wait()
+        return web.json_response({"charged": 375}, status=next(status))
+
+    async def test(wallet, clock):
+        await wallet.balance(KEY)
+        task = wallet.charge(KEY, turn_id="t1", model="m", usd=0.01)
+        in_flight = (await wallet.balance(KEY)).charged_since
+        landed.set()
+        await task
+        clock[0] += 1
+        after = (await wallet.balance(KEY)).charged_since
+        refused = wallet.charge(KEY, turn_id="t2", model="m", usd=0.01)
+        await refused
+        return in_flight, after, (await wallet.balance(KEY)).charged_since
+
+    answers = _serve({("GET", "/agent-usage/balance"): balance,
+                      ("POST", "/agent-usage"): charge}, test)
+    assert answers == (375, 0, 0)

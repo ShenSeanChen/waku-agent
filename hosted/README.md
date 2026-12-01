@@ -1049,8 +1049,9 @@ which holds the platform key and nothing else does:
   still runs.
   A call with a cache breakpoint reserves the prompt-cache tokens the person's
   last call on that model read or wrote, within the last five minutes, at the
-  cache read price ($0.10 a million on Sonnet 5.5); with no such call, it
-  reserves its input at the cache write price (spec 039).
+  cache read price ($0.10 a million on Sonnet 5.5), and the rest of its input
+  at the cache write price ($2.50 a million), because the call may write it
+  (spec 039).
   A person at their dollar never reaches Anthropic, and is refused with the
   same `credits_used_up` answer as below, in the Free sentence.
 - **Bedrock behind Anthropic** (spec 043). With `WAKU_BEDROCK_KEY` set in
@@ -1067,8 +1068,14 @@ which holds the platform key and nothing else does:
   other than `{"type": "ephemeral"}` (the one-hour form included), and any
   body field outside the allowlist. Thinking blocks Sonnet returns are accepted
   back, because Waku sends them on the next call. The five-minute
-  `cache_control` is accepted (spec 039), so the calls of one turn read the
-  tools and system prompt from Anthropic's prompt cache.
+  `cache_control` is accepted (spec 039). A container's agent sends four
+  breakpoints on every call: on the last tool, the end of the unchanging part
+  of the system prompt, the end of the system prompt, and the message before
+  the newest user message (`waku/loop/agent.py`). The second and later calls
+  of a turn read the tools, the system prompt and the conversation so far from
+  Anthropic's prompt cache, and pay full input price only for the newest tool
+  results. The proxy settles `cache_read_input_tokens` and
+  `cache_creation_input_tokens` at their own prices (`hosted/proxy/prices.py`).
 
 - **One wallet.** Each settled call is also charged to the person's waku.one
   credits, at 37,500 credits a dollar (1.5× model cost), with their own Waku Memory key (spec
@@ -1083,6 +1090,17 @@ which holds the platform key and nothing else does:
   `allowed` keeps the earlier rule: a Free person at zero is refused, and a Pro
   person may go below zero. When Waku Memory cannot be reached, the $1 cap is
   the only limit.
+- **The balance has to cover the call.** A person with 4,300 credits left is
+  refused a call whose worst case is 12,972 credits (120,000 counted input
+  tokens and 8,192 of output on Sonnet 5.5), with the same `credits_used_up`
+  answer. The worst case is the one the $1 cap reserves, converted at 37,500
+  credits a dollar (`hosted/proxy/credits.py`, equal to Waku Memory's
+  `CREDITS_PER_USD`). The proxy subtracts two amounts from `credits_left`
+  first: what the person's other calls in flight hold, so parallel calls
+  cannot pass on the same credits, and what it charged since the cached
+  balance was read, so a turn of several calls cannot overspend a minute-old
+  balance. A Pro person on an older Waku Memory without `allowed` is not
+  checked this way, because that Waku Memory lets them go below zero.
 - **What a turn cost.** Each model call from a container carries
   `X-Waku-Turn: <turn_id>`, which the proxy reads and never forwards to
   Anthropic. For one hour, in memory, the proxy keeps each turn's settled
