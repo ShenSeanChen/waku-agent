@@ -53,7 +53,7 @@ class Wallet:
         return Balance("pro", self.left, allowed=True, notice=NOTICE,
                        charged_since=self.charged_since)
 
-    def charge(self, key, *, turn_id, model, usd):
+    def charge(self, key, *, turn_id, model, usd, client=""):
         self.charges.append(usd)
 
 

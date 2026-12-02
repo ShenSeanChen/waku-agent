@@ -34,6 +34,7 @@ from dataclasses import dataclass
 import aiohttp
 
 from hosted import log
+from hosted.core.client import HEADER, client_name
 from hosted.proxy import credits
 
 _LOG = log.get(__name__)
@@ -116,13 +117,15 @@ class WakuMemoryWallet:
         held = sum(sent.credits for sent in self._sent.get(key, []))
         return dataclasses.replace(balance, charged_since=held)
 
-    def charge(self, key: str, *, turn_id: str, model: str, usd: float) -> asyncio.Task:
+    def charge(self, key: str, *, turn_id: str, model: str, usd: float,
+               client: str = "") -> asyncio.Task:
         # Counted against the balance from this moment, before the POST has
         # even started, so the person's next call cannot spend these credits.
         sent = _Sent(credits.to_credits(usd))
         self._sent.setdefault(key, []).append(sent)
         task = asyncio.get_running_loop().create_task(
-            self._charge(key, {"turn_id": turn_id, "model": model, "usd": round(usd, 6)}, sent))
+            self._charge(key, {"turn_id": turn_id, "model": model, "usd": round(usd, 6)}, sent,
+                         client_name(client)))
         self._pending.add(task)
         task.add_done_callback(self._pending.discard)
         return task
@@ -133,14 +136,19 @@ class WakuMemoryWallet:
         if sent in charges:
             charges.remove(sent)
 
-    async def _charge(self, key: str, report: dict, sent: _Sent) -> int | None:
+    async def _charge(self, key: str, report: dict, sent: _Sent,
+                      client: str = "") -> int | None:
+        headers = {"Authorization": f"Bearer {key}"}
+        if client:
+            # Waku Memory records the usage row's harness from it (spec 108).
+            headers[HEADER] = client
         for attempt, delay in enumerate((0.0, *RETRY_DELAYS)):
             if delay:
                 await asyncio.sleep(delay)
             try:
                 async with self._session.post(
                         f"{self._api}/agent-usage", json=report,
-                        headers={"Authorization": f"Bearer {key}"},
+                        headers=headers,
                         timeout=aiohttp.ClientTimeout(total=TIMEOUT_SECONDS)) as response:
                     if response.status == 200:
                         sent.landed_at = self._now()

@@ -47,7 +47,7 @@ from waku.integrations import (
 )
 from waku.key_locations import model_key_locations
 from waku.loop.agent import credits_notice, error_text
-from waku.loop.models import models_for
+from waku.loop.models import CLIENT_HEADER, TurnTagged, client_name, models_for
 from waku.memory import tool_note
 from waku.memory_choice import card as memory_choice_card
 from waku.ops import browser_agent, commands, compare_history
@@ -109,7 +109,7 @@ def chat(message: str) -> dict:
     return final
 
 
-def chat_stream(message: str, emit) -> None:
+def chat_stream(message: str, emit, client: str = "") -> None:
     """Run one turn, calling emit(kind, event) for every harness event AS it
     happens — gate decision, tool calls, and the reply text token by token —
     so the browser can show thinking stream in (like the CLI/voice do). Ends
@@ -143,7 +143,16 @@ def chat_stream(message: str, emit) -> None:
         agent = get_agent()
         maybe_rotate_session(agent)
         start = datetime.now(UTC)
-        result = agent.respond(message, observer=observer, source="dashboard", stream=True)
+        # waku-platform only: the app this turn came from rides on every
+        # model call to the proxy, for attribution (waku-memory spec 108).
+        tagged = isinstance(getattr(agent, "client", None), TurnTagged)
+        if tagged:
+            agent.client.client_name = client_name(client)
+        try:
+            result = agent.respond(message, observer=observer, source="dashboard", stream=True)
+        finally:
+            if tagged:
+                agent.client.client_name = ""
         latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
 
     gate = next((e for e in events if e["kind"] == "gate"), None)
@@ -1823,7 +1832,8 @@ class Handler(BaseHTTPRequestHandler):
                 emit("done", {"error": "empty message"})
                 return
             try:
-                chat_stream(message, emit)
+                chat_stream(message, emit,
+                            client=self.headers.get(CLIENT_HEADER, ""))
             except Exception as exc:  # surface as a terminal event, don't 500
                 emit("done", failure_event(exc))
             return

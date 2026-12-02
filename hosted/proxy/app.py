@@ -24,6 +24,7 @@ from typing import Protocol
 from aiohttp import web
 
 from hosted import jsonsock, log
+from hosted.core import client as waku_client
 from hosted.core.quota import utc_month
 from hosted.ports.upstream import Upstream
 from hosted.proxy import credits, prices
@@ -73,8 +74,8 @@ class Wallet(Protocol):
 
     async def balance(self, key: str) -> Balance | None: ...
     # A future that answers the credits the charge took, or None (turns.py).
-    def charge(self, key: str, *, turn_id: str, model: str,
-               usd: float) -> asyncio.Future | None: ...
+    def charge(self, key: str, *, turn_id: str, model: str, usd: float,
+               client: str = "") -> asyncio.Future | None: ...
 
 
 # What the person's Waku Memory balance says about a call (spec 004 D, spec 042).
@@ -477,8 +478,10 @@ class MeteringProxy:
                                    bytes(held))
             charge = None
             if charged > 0 and key and self._wallet is not None:
+                # Read here, never forwarded upstream; attribution only.
+                client = waku_client.client_name(request.headers.get(waku_client.HEADER))
                 charge = self._wallet.charge(key, turn_id=uuid.uuid4().hex, model=model,
-                                             usd=charged)
+                                             usd=charged, client=client)
             self._turns.model_call(tenant, turn, charged, charge)
         return response
 
