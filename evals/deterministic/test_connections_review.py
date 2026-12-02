@@ -89,6 +89,55 @@ def test_slack_is_set_up_with_the_persons_own_app_like_telegram(home, monkeypatc
     assert token.value == "" and token.last4 == "oken", "a token is never in the payload"
 
 
+def test_the_slack_setup_prompt_asks_for_what_the_code_needs(home):
+    """The dialog's "Copy setup prompt" hands a coding agent a manifest. It
+    must grant what waku/alwayson/sources/slack.py checks for, and no more."""
+    import re
+
+    from waku.alwayson.sources import slack
+
+    row = next(item for item in integrations.INTEGRATIONS if item.key == "slack")
+    prompt = row.setup_prompt
+    assert prompt, "Slack is the one connection with a setup prompt"
+
+    # Read with text tools, not a YAML library: the core depends on none.
+    def body(text: str) -> str:
+        """A manifest without its comments and blank lines."""
+        return "\n".join(line.rstrip() for line in text.splitlines()
+                         if line.strip() and not line.lstrip().startswith("#"))
+
+    def items(text: str, key: str) -> tuple[str, ...]:
+        """The list under `key:`, in order."""
+        block = re.search(rf"^(\s*){key}:\n((?:\1\s+- .+\n?)+)", text, re.MULTILINE)
+        assert block, key
+        return tuple(line.split("- ", 1)[1].strip() for line in block.group(2).splitlines())
+
+    theirs = body(prompt.split("```yaml\n")[1].split("```")[0])
+    ours = body(slack.MANIFEST.read_text(encoding="utf-8"))
+    assert re.search(r"^display_information:\n\s+name: Waku Local$", theirs, re.MULTILINE)
+    assert re.search(r"^\s+display_name: Waku Local$", theirs, re.MULTILINE)
+    # everything from the scopes down is the manifest the listener ships, line for line
+    assert theirs[theirs.index("oauth_config:"):] == ours[ours.index("oauth_config:"):]
+    assert items(theirs, "bot") == slack.MANIFEST_SCOPES
+    assert items(theirs, "bot_events") == slack.MANIFEST_EVENTS
+    # Answering a mention needs two scopes and one event. The rest is
+    # optional, and the prompt names each optional scope and event.
+    assert slack.BOT_SCOPES == ("app_mentions:read", "chat:write")
+    assert slack.MANIFEST_SCOPES == slack.BOT_SCOPES + tuple(slack.OPTIONAL_SCOPES)
+    assert slack.MANIFEST_EVENTS == (slack.BOT_EVENT, *slack.THREAD_EVENTS)
+    for name in (*slack.OPTIONAL_SCOPES, *slack.THREAD_EVENTS):
+        assert f"`{name}`" in prompt.split("```yaml")[0], name
+    assert slack.APP_SCOPE in prompt and "waku serve" in prompt
+    for field in row.env:
+        assert field.name in prompt and f'"{field.label}"' in prompt
+    assert "Never ask me to paste a token" in prompt
+
+    view = next(v for v in integrations.list_connections() if v.key == "slack")
+    assert view.setup_prompt == prompt, "the dialog reads it from the payload"
+    others = [v.key for v in integrations.list_integrations() if v.setup_prompt and v.key != "slack"]
+    assert others == []
+
+
 def test_the_manifest_doc_the_slack_card_links_to_exists():
     doc = (Path(integrations.__file__).resolve().parents[1] / "docs" / "integrations.md")
     assert "### Slack from a manifest" in doc.read_text(encoding="utf-8")

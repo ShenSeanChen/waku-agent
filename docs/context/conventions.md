@@ -27,8 +27,10 @@ costs less than a rejected PR.
 ## 3. Where new capability goes: the footprint ladder
 
 The core is a narrow waist, and capability belongs at the edges. Every tool
-Waku registers is sent to the model on every call, so the bar for adding one
-is deliberately high. Start at the top of this ladder and move down only when
+Waku registers in `waku/tools/` is sent to the model on every call, so the
+bar for adding one is deliberately high. A connected MCP server's tools are
+the exception: they wait behind `load_tools` until a turn asks for them
+(`waku/tools/on_demand.py`). Start at the top of this ladder and move down only when
 the rung above cannot do the job:
 
 1. **Extend something that already exists.** A new provider is one table in

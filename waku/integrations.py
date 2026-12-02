@@ -92,6 +92,11 @@ class Integration:
     enabled: Callable[[Mapping[str, str]], bool]
     probe: Callable[[Mapping[str, str]], None] | None
     normalize: Callable[[dict[str, str]], dict[str, str]] | None = None
+    # Optional. A prompt a person copies from the connection's dialog and
+    # gives to their own coding agent, which then walks them through making
+    # the account or app this connection's values come from. It never holds a
+    # secret. Empty means the dialog shows no "copy setup prompt" section.
+    setup_prompt: str = ""
 
 
 @dataclass(frozen=True)
@@ -123,6 +128,8 @@ class IntegrationView:
     # API), "platform" (another company runs open models on its hardware) or
     # "local" (a server on this computer). The Models page groups cards by it.
     tier: str = ""
+    # Integration.setup_prompt, for the dialog's "Copy setup prompt" button.
+    setup_prompt: str = ""
 
 
 @dataclass(frozen=True)
@@ -164,6 +171,84 @@ def _darwin_tools(env: Mapping[str, str]) -> bool:
 SLACK_SETUP = ("https://github.com/ShenSeanChen/waku-agent/blob/main/"
                "docs/integrations.md#slack-from-a-manifest")
 
+# The prompt the Slack dialog offers under "No Slack app yet?". A person copies
+# it into their own coding agent (Claude Code, Codex), which walks them through
+# making the app. Its manifest is waku/alwayson/sources/slack-app-manifest.yaml
+# with another name, so the scopes and the events are the ones in
+# waku/alwayson/sources/slack.py (MANIFEST_SCOPES, MANIFEST_EVENTS,
+# APP_SCOPE), and test_connections_review.py holds the two together.
+SLACK_SETUP_PROMPT = """\
+You are helping me connect my local Waku Agent to my Slack workspace. Waku Agent is an open-source agent that runs on my own computer. Its command `waku serve` answers when someone mentions its bot in Slack, and keeps answering later replies in that thread. I need my own Slack app for it. Walk me through the steps below one at a time, and wait for me to say each one is done before you go on.
+
+Rules about secrets:
+- Never ask me to paste a token into this chat, and never print one.
+- Do not read, print or edit my .env file. I paste the tokens into Waku's dashboard myself.
+- If I paste a token here by mistake, tell me to revoke it in Slack and make a new one.
+
+How it works: the app uses Socket Mode, so my computer calls Slack and needs no public address. It needs two bot scopes, `app_mentions:read` to hear a mention and `chat:write` to answer in the thread, and one event, `app_mention`. Three more scopes are optional, and the manifest asks for them: `reactions:write` puts an eyes mark on a message Waku heard, and `channels:history` (public channels) and `groups:history` (private channels), with the events `message.channels` and `message.groups`, let Waku hear a later reply in a thread it already answered in, so I do not have to mention it again. With the history scopes Slack sends the app every message of a channel the bot is in. Waku keeps only a person's reply in a thread it already answered in, and drops the rest. It never answers a message at the top of a channel that does not mention it. If I do not want an optional scope, I remove its line from the manifest, and for a history scope its `message` event too. Mentions are still answered. Interactivity is on for Waku's Approve and Reject buttons. It needs no request URL.
+
+Step 1. Create the app (I do this in the browser).
+Open https://api.slack.com/apps and choose "Create New App", then "From a manifest". Pick my workspace, choose YAML, and paste this manifest:
+
+```yaml
+display_information:
+  name: Waku Local
+  description: My local Waku Agent. It answers when it is mentioned.
+features:
+  bot_user:
+    display_name: Waku Local
+    always_online: false
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read
+      - chat:write
+      - reactions:write
+      - channels:history
+      - groups:history
+settings:
+  event_subscriptions:
+    bot_events:
+      - app_mention
+      - message.channels
+      - message.groups
+  interactivity:
+    is_enabled: true
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false
+```
+
+Step 2. Install it (browser).
+On the app's "Install App" page, install it to my workspace. If my workspace needs an admin to approve apps, tell me to ask the admin.
+
+Step 3. Make the app-level token (browser).
+On "Basic Information", under "App-Level Tokens", generate a token with the scope `connections:write`. It starts with `xapp-`.
+
+Step 4. Find the bot token (browser).
+On "Install App", copy the "Bot User OAuth Token". It starts with `xoxb-`.
+
+Step 5. Choose a channel.
+In Slack, in the channel where I want the agent, I type `/invite @Waku Local`. Then I open the channel's details. The channel id is at the bottom of the About tab, and it starts with C. Waku hears only the channels on its list, and an empty list hears nobody.
+
+Step 6. Put the three values into Waku (I do this myself).
+Open Waku's dashboard at http://127.0.0.1:7777/#connections (the command `waku dashboard` starts it), open the Slack card, and fill in:
+- "Bot token": the `xoxb-` token. Its name in .env is SLACK_BOT_TOKEN.
+- "App-level token": the `xapp-` token. Its name in .env is SLACK_APP_TOKEN.
+- "Allowed channels": the channel id, or several with commas between them. Its name in .env is SLACK_ALLOWED_CHANNELS.
+Press Save. The dashboard writes them to the .env file Waku reads. That is the .env in my project folder if there is one, else ~/.waku/.env. Without the dashboard, I add the same three lines to that file in my own editor.
+
+Step 7. Install the Slack extra and check.
+Run `pip install 'waku-agent[slack]'` in the Python environment Waku runs in. From a source checkout it is `pip install -e '.[slack]'`. Then press "Test connection" on the Slack card, or run `waku connections`. Both ask Slack whether the two tokens work, and name a scope that is missing. A missing optional scope is named too, and it is not a failure. Neither prints a token.
+
+Step 8. Start it and test.
+Run `waku serve` and leave it running. It reads .env when it starts, so start it again after any change to the tokens or the channels. Its log should say "(slack) listening for mentions in 1 allowed channel(s)". In the channel, write `@Waku Local hello`. An eyes mark should appear on my message, and a reply should come in the thread under it. Then I reply in that thread without a mention, and a second answer should come.
+
+If no reply comes, check these in order: `waku serve` is running; the channel id is in "Allowed channels"; the bot was invited to that channel; `waku connections` says "connected" on its Slack line; Waku has a key for an AI provider, because the reply comes from a model. Waku answers mentions in a channel, and replies in a thread it already answered in. It does not answer a direct message to the bot.
+
+If a mention is answered and a reply in the thread is not: on the app's "OAuth & Permissions" page the bot token scopes must include `channels:history` (and `groups:history` for a private channel), on "Event Subscriptions" the bot events must include `message.channels` (and `message.groups`), and the app must be reinstalled after either change. If no eyes mark appears, the scope `reactions:write` is missing.
+"""
+
 INTEGRATIONS: tuple[Integration, ...] = (
     # Spec 030: Slack has a card like Telegram's. `waku serve` hears Slack
     # (waku/alwayson/sources/slack.py), not the dashboard, so the row is LIVE:
@@ -179,7 +264,8 @@ INTEGRATIONS: tuple[Integration, ...] = (
                           help="Channel ids the agent hears, comma-separated. Empty means it "
                                "hears nobody.")),
                 "slack", "slack_sdk", SLACK_SETUP, ReloadMode.LIVE,
-                lambda env: bool(env.get("SLACK_BOT_TOKEN")), None),
+                lambda env: bool(env.get("SLACK_BOT_TOKEN")), None,
+                setup_prompt=SLACK_SETUP_PROMPT),
     Integration("telegram", "Channels", "Telegram", "Lets Waku receive and send Telegram messages.",
                 (EnvField("TELEGRAM_BOT_TOKEN", "Bot token", required=True, secret=True),
                  EnvField("TELEGRAM_ALLOWED_USER", "Allowed user")), "telegram", "telegram",
@@ -328,13 +414,18 @@ def _integration_from_provider(name: str, provider: Provider) -> Integration:
 
 def _provider_ready(env: Mapping[str, str], name: str, provider: Provider) -> bool:
     """The Connections card's "configured": a key, or for a key_optional row
-    an address or being the chosen provider. Same rule as
-    Provider.has_credentials, read from the env the page passes in."""
+    an address, being the chosen provider, or a server answering at its
+    default address. Same rule as Provider.has_credentials, read from the env
+    the page passes in."""
+    from waku.loop.models import local_server_answers
+
     if env.get(provider.key_env):
         return True
     if not provider.key_optional:
         return False
-    return env.get("WAKU_PROVIDER") == name or bool(provider.base_url_env and env.get(provider.base_url_env))
+    return (env.get("WAKU_PROVIDER") == name
+            or bool(provider.base_url_env and env.get(provider.base_url_env))
+            or local_server_answers(provider.base_url))
 
 
 def provider_integrations() -> tuple[Integration, ...]:
@@ -479,7 +570,8 @@ def list_integrations() -> tuple[IntegrationView, ...]:
                                      f"pip install -e '.[{integration.extra}]'" if integration.extra else "",
                                      integration.setup_url,
                                      REGISTRY.get(integration.key, {}).get("tier", "")
-                                     if integration.group == "AI Providers" else ""))
+                                     if integration.group == "AI Providers" else "",
+                                     integration.setup_prompt))
     return tuple(views)
 
 
@@ -541,7 +633,8 @@ def slack_status(env: Mapping[str, str] | None = None, fetch=None,
 
     With both tokens set it asks Slack two things. `auth.test` says whose bot
     token this is and which scopes it holds, and a scope the Slack source or
-    sender needs and the token lacks is named. `apps.connections.open` says
+    sender needs and the token lacks is named. An optional scope it lacks
+    (slack.OPTIONAL_SCOPES) is named on a connected line, with what is missed. `apps.connections.open` says
     whether the app-level token may open a Socket Mode connection. No token is
     ever part of the line.
     """
@@ -582,9 +675,41 @@ def slack_status(env: Mapping[str, str] | None = None, fetch=None,
     if not channels:
         return False, ("the tokens work, and SLACK_ALLOWED_CHANNELS is empty, so nobody "
                        "is heard: put a channel id in it")
+    # An optional scope the token lacks is named, and it is not a failure:
+    # mentions are answered without it.
+    without = "".join(f" · no {what} without the scope {scope}"
+                      for scope, what in slack.OPTIONAL_SCOPES.items() if scope not in held)
     return True, (f"connected · workspace {who.get('team', '?')} as {who.get('user', '?')} · "
-                  f"hears {len(channels)} channel{'' if len(channels) == 1 else 's'}")
+                  f"hears {len(channels)} channel{'' if len(channels) == 1 else 's'}{without}")
 
+
+
+def approvers_status(env: Mapping[str, str] | None = None,
+                     run=None) -> tuple[bool | None, str]:
+    """The PR desk's approvers for `waku connections` (spec 035): who is
+    mapped, and the role GitHub gives each login on each repository right
+    now. None means approvals in Slack are not set up, which is not a failure.
+    The line names logins and roles, never a token."""
+    from waku.alwayson import approvals
+    from waku.tools import github
+
+    env = os.environ if env is None else env
+    if not env.get("WAKU_APPROVERS", "").strip():
+        return None, "not configured · set WAKU_APPROVERS=<slack user id>:<github login>"
+    mapped = approvals.approvers(env)
+    if not mapped:
+        return False, "WAKU_APPROVERS holds no <slack user id>:<github login> pair"
+    if not env.get("WAKU_DIGEST_CHANNEL", "").strip():
+        return False, "WAKU_DIGEST_CHANNEL is not set, so no review is asked in Slack"
+    repos = [r.strip() for r in env.get("WAKU_GITHUB_REPOS", "").split(",")
+             if github._REPO_RE.match(r.strip())]
+    if not repos:
+        return False, "WAKU_GITHUB_REPOS is not set, so there is no repository to review"
+    roles = [(login, repo, approvals.permission(repo, login, run))
+             for login in mapped.values() for repo in repos]
+    said = ", ".join(f"{login} {role or 'unknown'} on {repo}" for login, repo, role in roles)
+    ok = any(role in approvals.WRITE_ROLES for _, _, role in roles)
+    return ok, f"{len(mapped)} mapped · {said}"
 
 def cli_main() -> int:
     """Print the current Connections surface and return a meaningful exit code."""
@@ -644,7 +769,11 @@ def cli_main() -> int:
     slack_ok, slack_line = slack_status()
     console.print("\n[bold]Always-on[/bold]")
     console.print(f"  {'Slack':<20} {slack_line}", markup=False)
-    return int(failed or slack_ok is False)
+    # The PR desk (spec 035): who may approve a drafted review, as GitHub
+    # says now.
+    approvers_ok, approvers_line = approvers_status()
+    console.print(f"  {'PR approvers':<20} {approvers_line}", markup=False)
+    return int(failed or slack_ok is False or approvers_ok is False)
 
 
 def _find_integration(key: str) -> Integration | None:
@@ -905,14 +1034,16 @@ def test_integration(key: str) -> IntegrationView:
         )
         status = IntegrationStatus(state, "integration is disabled", view.status.checked_at)
         return IntegrationView(view.key, view.group, view.name, view.what, status, view.fields,
-                               view.install_command, view.setup_url, view.tier)
+                               view.install_command, view.setup_url, view.tier,
+                               view.setup_prompt)
     effective = _probed(integration)
     if effective.probe is None:
         view = _current_view(key)
         assert view is not None
         status = IntegrationStatus(view.status.state, "no test available", view.status.checked_at)
         return IntegrationView(view.key, view.group, view.name, view.what, status, view.fields,
-                               view.install_command, view.setup_url, view.tier)
+                               view.install_command, view.setup_url, view.tier,
+                               view.setup_prompt)
     try:
         effective.probe(values)
     except Exception as exc:

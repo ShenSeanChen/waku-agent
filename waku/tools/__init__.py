@@ -21,6 +21,10 @@ from waku.tools import (
 )
 from waku.tools.registry import ToolRegistry
 
+# Spec 039 A2: MCP tools a hosted agent is not offered, by the server's own
+# name for them (`ui.memories`, `ui.state`, ...).
+HOSTED_LEFT_OUT_PREFIX = "ui."
+
 
 def build_registry(conn: sqlite3.Connection, settings: Settings, memory=None,
                    session_id: Callable[[], str] | None = None) -> ToolRegistry:
@@ -110,6 +114,13 @@ def build_registry(conn: sqlite3.Connection, settings: Settings, memory=None,
 
         registry.register(github.make_tool(default_repo=getattr(settings, "gh_repo", "")))
 
+    # A drafted pull request review (spec 035): only for the repositories
+    # Waku watches, and it always waits for a maintainer's approval.
+    if os.getenv("WAKU_GITHUB_REPOS", "").strip():
+        from waku.tools import github
+
+        registry.register(github.make_review_tool(settings.home))
+
     # MCP servers (opt-in via .waku/mcp.json, or an installed plugin's own,
     # spec 021). Either one is enough to start the bridge.
     from waku.plugins import store
@@ -124,21 +135,31 @@ def build_registry(conn: sqlite3.Connection, settings: Settings, memory=None,
             # Spec 020: "Keep local only" leaves Waku Memory unconnected even
             # when mcp.json or a plugin names it, and touches no other server.
             memory_off = getattr(settings, "memory_mode", "") == "off"
-            # Spec 025: the always-on agent runs where nobody may be looking,
-            # so a server that still needs its sign-in is left out there and
-            # no browser opens. The owner signs in through the link.
-            wait_for_sign_in = getattr(settings, "mcp_sign_in", True)
+            # Spec 038: no turn opens a browser, here or under `waku serve`.
+            # A server that needs a sign-in is left out and named in
+            # bridge.needs_sign_in, and the person signs in when they choose
+            # ("connect <name>" in chat, or `waku mcp login <name>`).
+            skip = is_waku_memory if memory_off else None
+            bridge = MCPBridge(mcp_config, skip=skip, extra_servers=plugin_servers,
+                               interactive=False)
+            from waku.tools import on_demand
 
-            def left_out(spec: dict) -> bool:
-                return ((memory_off and is_waku_memory(spec))
-                        or (not wait_for_sign_in
-                            and connectors.needs_sign_in(settings.home, spec)))
-
-            # None when neither rule applies: every server is connected.
-            skip = left_out if memory_off or not wait_for_sign_in else None
-            bridge = MCPBridge(mcp_config, skip=skip, extra_servers=plugin_servers)
+            hosted = os.getenv("WAKU_HOSTED", "") == "1"
+            specs = getattr(bridge, "_specs", {})
             for t in bridge.start():
-                registry.register(t)
+                # Spec 039 A2: Waku Memory's ui.* tools draw Waku's own
+                # screens, and a hosted agent draws none. Their schemas were
+                # about 5,100 tokens on every model call of every turn.
+                if hosted and t.mcp and t.mcp[1].startswith(HOSTED_LEFT_OUT_PREFIX):
+                    continue
+                # Spec 039 F2: another service's tools wait for load_tools.
+                # Waku Memory's are used on nearly every turn and stay shown.
+                server = t.mcp[0] if t.mcp else ""
+                spec = specs.get(server) or {"name": server}
+                group = server if (server and on_demand.enabled() and not is_waku_memory(spec)) else ""
+                registry.register(t, on_demand=group)
+            if registry.groups():
+                registry.register(on_demand.make_tool(registry))
             registry.mcp_bridge = bridge  # so Waku.close() can stop the servers
         except ImportError:
             print("mcp.json found but the 'mcp' package is missing — pip install 'waku-agent[mcp]'")

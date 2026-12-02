@@ -12,9 +12,9 @@ import threading
 
 from waku.config import Settings, load_settings
 from waku.db import connect
-from waku.loop import trim
+from waku.loop import prefix, trim
 from waku.loop.agent import LoopResult, Observer, run_loop
-from waku.loop.models import get_client
+from waku.loop.models import PLATFORM, get_client
 from waku.memory import brain, reports, tool_note
 from waku.ops import receipt as receipts
 from waku.ops.tracing import Tracer, compose, metered
@@ -171,6 +171,9 @@ class Waku:
         t0 = time.perf_counter()
 
         with self.tracer.turn(user_message):
+            # Spec 039 F2: every turn starts with no service's tools loaded.
+            if hasattr(self.tools, "new_turn"):
+                self.tools.new_turn()
             if hasattr(self.client, "turn_id"):   # waku-platform: spec 011 B1
                 self.client.turn_id = self.tracer.turn_id
             try:
@@ -195,7 +198,8 @@ class Waku:
                     result = None
             if result is None:
                 result = self._run_full_turn(user_message, notify, stream)
-            result.notices = list(self._turn_notices)
+            result.sign_in_notices = self._sign_in_notices()
+            result.notices = list(self._turn_notices) + result.sign_in_notices
             if self._turn_context:
                 # consolidation must not keep the plugin's brief again as new facts
                 result.recalled = "\n".join(p for p in (result.recalled, self._turn_context) if p)
@@ -286,6 +290,20 @@ class Waku:
         return {"session_id": f"waku:{plugin_store.install_id(self.settings.home)}:{source}",
                 "turn_id": self.tracer.turn_id, "cwd": os.getenv("WAKU_HOOK_PROJECT", ""),
                 "prompt": user_message}
+
+    def _sign_in_notices(self) -> list[str]:
+        """Spec 038: the connectors this agent left out for a sign-in, as
+        lines under the reply, at most once a day each. Never raises."""
+        names = list(getattr(self.mcp_bridge, "needs_sign_in", None) or [])
+        if not names:
+            return []
+        try:
+            from waku.tools.connectors import sign_in_reminders
+
+            return sign_in_reminders(self.settings.home, names)
+        except Exception:
+            log.exception("could not read or write the sign-in reminders")
+            return []
 
     def _before_turn(self, user_message: str, source: str, notify) -> dict | None:
         """SessionStart on a gateway's first turn, then UserPromptSubmit.
@@ -393,11 +411,13 @@ class Waku:
     def _receipt(self, result: LoopResult, events: list, meta: dict, row_id: int | None) -> None:
         charges = getattr(self.client, "charges", None)   # waku-platform only
         turn_id = self.tracer.turn_id
+        answer = charges(turn_id) if callable(charges) else None
         result.receipt = receipts.build(
             events, turn_id=turn_id, model=meta["model"] or "",
             provider=self.settings.provider, default_model=self.settings.model or "",
-            used=len(result.used),
-            charges=charges(turn_id) if callable(charges) else None)
+            used=len(result.used), charges=answer)
+        state = answer.get("credits_state") if isinstance(answer, dict) else None
+        result.credits_state = state if state in ("ok", "low", "empty") else None
         meta.update(turn_id=turn_id, receipt=result.receipt)
         if row_id is not None:
             self.memory.update_meta(row_id, meta)
@@ -413,8 +433,28 @@ class Waku:
         # how long the conversation runs. Older turns live in state.db and
         # come back via the retrieval gate + episodic memory when relevant.
         window = self.settings.history_turns * 2
-        messages = self.session.history[-window:] + [
+        history = self.session.history[-window:]
+        # Spec 039 A3: a long earlier answer is re-sent cut, on every call of
+        # every later turn; the chat log keeps it whole. Off (0) by default.
+        if cap := self.settings.history_answer_chars:
+            history = [{**m, "content": tool_note.cap_reply(m["content"], cap)}
+                       if m["role"] == "assistant" and isinstance(m["content"], str) else m
+                       for m in history]
+        messages = history + [
             {"role": "user", "content": with_context(user_message, self._turn_context)}]
+
+        # Spec 039 F1: say how large each part of this call is, once a turn.
+        # The trace keeps the record; a hosted container's log gets one line,
+        # because that log is where an operator looks. Counting must never
+        # cost a person their answer.
+        try:
+            record = prefix.sizes(self.tools, self.session.stable_prefix, system, messages)
+            self.tracer.event("prefix", record)
+            if os.getenv("WAKU_HOSTED", "") == "1":
+                # The container sets up no logging, and its output is its log.
+                print(prefix.line(record), flush=True)
+        except Exception:  # noqa: BLE001 - a measurement, never a reason to fail a turn
+            log.debug("prefix sizes could not be counted", exc_info=True)
 
         # Spec 009 A: research starts from what the company brain already
         # knows. The searches run here, before the model's first call, and
@@ -443,6 +483,14 @@ class Waku:
                 # read is cut to its opening (waku/loop/trim.py)
                 trim=trim.chain(reports.shrink_read, trim.shrink_seen),
                 before_tool=self._before_tool(notify),
+                # Spec 039 B3: on the hosted free tier the loop marks the
+                # tools, the system prompt and the conversation so far for
+                # Anthropic's prompt cache, starting from the part of the
+                # system prompt that does not change. Every other provider
+                # gets one string, as before: not every endpoint that speaks
+                # Anthropic's format accepts cache_control.
+                cache_prefix=(self.session.stable_prefix
+                              if self.settings.provider == PLATFORM else ""),
             )
 
         result = loop()

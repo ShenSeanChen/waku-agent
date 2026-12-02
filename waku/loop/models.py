@@ -118,8 +118,9 @@ class Provider:
         """Could this row answer a turn without the person typing a key?
 
         True when its key is set. A key_optional row (a model server on this
-        computer) is also ready once it is the chosen provider or its address
-        is set, because it was never going to have a key.
+        computer) is also ready once it is the chosen provider, its address
+        is set, or a server answers at its default address, because it was
+        never going to have a key.
         """
         if os.getenv(self.key_env, "").strip():
             return True
@@ -127,7 +128,7 @@ class Provider:
             return False
         chosen = os.getenv("WAKU_PROVIDER", "").strip() == name
         address = bool(os.getenv(self.base_url_env, "").strip()) if self.base_url_env else False
-        return chosen or address
+        return chosen or address or local_server_answers(self.base_url)
 
     def catalog_for(self, base_url: str | None) -> str | None:
         """Return the catalog paired with *base_url*'s region."""
@@ -173,6 +174,50 @@ def _provider(row: dict) -> Provider:
 
 
 LOCAL_PLACEHOLDER_KEY = "no-key-needed"
+
+# A model server on this computer counts as set up when it answers at its
+# own default address, so a person who installed Ollama and started it sees
+# Local ready without typing anything (2026-11-29: a fresh install showed
+# Local as not set up and offered no local model). One short request, to
+# this computer only, at most every 30 seconds.
+_ANSWERS_TTL, _ANSWERS_TIMEOUT = 30.0, 0.3
+_answers_cache: dict[str, tuple[float, bool]] = {}
+
+
+def local_server_answers(base_url: str | None) -> bool:
+    """Whether a server on this computer answers `GET <base_url>/models`.
+    False for any other host, always False in a hosted container, where
+    localhost is the container and runs no model server, and never asked
+    when WAKU_LOCAL_PROBE=0."""
+    import time
+    import urllib.parse
+    import urllib.request
+
+    if (not base_url or os.getenv("WAKU_HOSTED", "") == "1"
+            or os.getenv("WAKU_LOCAL_PROBE", "").strip() == "0"):
+        return False
+    host = urllib.parse.urlsplit(base_url).hostname or ""
+    if host not in ("localhost", "127.0.0.1", "::1"):
+        return False
+    now = time.monotonic()
+    cached = _answers_cache.get(base_url)
+    if cached and now - cached[0] < _ANSWERS_TTL:
+        return cached[1]
+    try:
+        with urllib.request.urlopen(base_url.rstrip("/") + "/models", timeout=_ANSWERS_TIMEOUT) as r:
+            ok = 200 <= r.status < 300
+    except Exception:  # noqa: BLE001 - not running is the common answer
+        ok = False
+    _answers_cache[base_url] = (now, ok)
+    return ok
+# The providers.toml row for a model server on this computer.
+LOCAL = "local"
+
+
+def local_thinking() -> bool:
+    """May a local model think before it answers? Read from the environment on
+    every call, so the chat's Thinking switch works on the next message."""
+    return os.getenv("WAKU_LOCAL_THINKING", "") in ("1", "true", "yes")
 
 REGISTRY: dict[str, dict] = _registry()
 PROVIDERS: dict[str, Provider] = {name: _provider(row) for name, row in REGISTRY.items()}
@@ -361,7 +406,9 @@ def get_client(settings: Settings):
         # Spec 011 B1: the hosted free tier's proxy is told which turn each
         # call belongs to, and answers what the turn was charged.
         return TurnTagged(client) if settings.provider == PLATFORM else client
-    return OpenAICompatClient(api_key=api_key, base_url=base_url, timeout=timeout)
+    # Only the local row is told so: its calls carry the Thinking switch.
+    local = {"local": True} if settings.provider == LOCAL else {}
+    return OpenAICompatClient(api_key=api_key, base_url=base_url, timeout=timeout, **local)
 
 
 # The hosted free tier's provider row (providers.toml), whose endpoint is the
@@ -398,7 +445,8 @@ class TurnTagged:
     `X-Waku-Turn: <turn_id>`, which the metering proxy reads and never
     forwards to Anthropic, and `charges()` asks the proxy what the turn was
     charged: `GET /v1/turns/<turn_id>/charges` answers
-    `{"model_usd", "calls", "credits"}`. It goes to the same proxy, with the
+    `{"model_usd", "calls", "credits", "credits_state"}`, the last one "ok",
+    "low" or "empty" for the person's Waku credits (spec 042). It goes to the same proxy, with the
     same platform token, as every model call; no other provider sends either.
     """
 
@@ -429,16 +477,45 @@ class TurnTagged:
         return answer if isinstance(answer, dict) else None
 
 
+_REASONING_OPEN, _REASONING_CLOSE = "<reasoning>", "</reasoning>"
+
+
+def _split_reasoning(text: str) -> tuple[str | None, str]:
+    """(reasoning, reply) for a reply that STARTS with <reasoning>...</reasoning>.
+
+    gpt-oss on Amazon Bedrock writes its reasoning into the answer text this
+    way (spec 036). Only a closed block at the very start counts, after any
+    leading whitespace; a reply that mentions the tag anywhere else, or never
+    closes it, comes back as (None, text), unchanged."""
+    body = text.lstrip()
+    if not body.startswith(_REASONING_OPEN):
+        return None, text
+    end = body.find(_REASONING_CLOSE)
+    if end < 0:
+        return None, text
+    reasoning = body[len(_REASONING_OPEN):end].strip()
+    return reasoning, body[end + len(_REASONING_CLOSE):].lstrip()
+
+
+def _reasoning_from_text(thinking: str):
+    """A thinking block for reasoning that arrived inside the answer text.
+    from_text marks it so _to_openai does not send it back as
+    reasoning_content, a field this endpoint never used."""
+    return SimpleNamespace(type="thinking", thinking=thinking, from_text=True)
+
+
 class OpenAICompatClient:
     """Speaks the Anthropic Messages shape the loop expects, backed by an
     OpenAI-style chat.completions API. The adapter preserves reasoning and
     provider metadata that subsequent tool requests need to echo back.
     """
 
-    def __init__(self, api_key: str, base_url: str | None = None, timeout: float = 120.0):
+    def __init__(self, api_key: str, base_url: str | None = None, timeout: float = 120.0,
+                 local: bool = False):
         import openai
 
         self._client = openai.OpenAI(api_key=api_key, base_url=base_url, timeout=timeout)
+        self._local = local   # the "local" provider: see local_thinking()
         self.messages = SimpleNamespace(create=self._create, stream=self._stream)
 
     def _remember_reasoning(self, model: str) -> None:
@@ -478,7 +555,8 @@ class OpenAICompatClient:
                         call["extra_content"] = extra
                     calls.append(call)
                 entry: dict = {"role": "assistant", "content": text or None}
-                thinking = [b.thinking for b in content if getattr(b, "type", "") == "thinking"]
+                thinking = [b.thinking for b in content if getattr(b, "type", "") == "thinking"
+                            and not getattr(b, "from_text", False)]
                 if thinking:
                     entry["reasoning_content"] = "".join(thinking)
                 if calls:
@@ -515,6 +593,11 @@ class OpenAICompatClient:
             # Default stays gpt-5.5 (#136); this only unlocks WAKU_MODEL=gpt-5.6-*.
             if (model or "").lower().startswith("gpt-5.6"):
                 kwargs["reasoning_effort"] = "none"
+        # A local model that thinks first (qwen3) spends most of a turn on it.
+        # Ollama skips the thinking for reasoning_effort "none"; a model that
+        # cannot stop (deepseek-r1) or never thinks (llama3) ignores the field.
+        if getattr(self, "_local", False) and not local_thinking():
+            kwargs["reasoning_effort"] = "none"
         if tools and model in getattr(self, "_reasoning_models", set()):
             kwargs = self._with_reasoning(kwargs)
         return kwargs
@@ -540,6 +623,12 @@ class OpenAICompatClient:
                         for msg in kwargs["messages"])):
                 self._remember_reasoning(kwargs["model"])
                 return self._call(self._with_reasoning(kwargs), **extra)
+            # A local server that does not know reasoning_effort: ask again
+            # without it, and let the model think as it would have.
+            if (getattr(self, "_local", False) and "reasoning_effort" in kwargs
+                    and getattr(exc, "status_code", None) == 400 and "reasoning_effort" in m):
+                return self._call({k: v for k, v in kwargs.items() if k != "reasoning_effort"},
+                                  **extra)
             if ("max_completion_tokens" in kwargs
                     and ("max_completion_tokens" in m or "max_tokens" in m)):
                 k = dict(kwargs)
@@ -563,8 +652,12 @@ class OpenAICompatClient:
         if isinstance(reasoning, str):
             self._remember_reasoning(model)
             blocks.append(SimpleNamespace(type="thinking", thinking=reasoning))
-        if choice.content:
-            blocks.append(SimpleNamespace(type="text", text=choice.content))
+        text = choice.content or ""
+        in_text, text = _split_reasoning(text)
+        if in_text is not None:
+            blocks.append(_reasoning_from_text(in_text))
+        if text:
+            blocks.append(SimpleNamespace(type="text", text=text))
         for call in choice.tool_calls or []:
             blocks.append(SimpleNamespace(
                 type="tool_use", id=call.id, name=call.function.name,
@@ -604,6 +697,11 @@ class _OpenAIStream:
         self._kwargs = kwargs
         self._text: list[str] = []
         self._reasoning: list[str] = []
+        # Text held back until it is clear whether the reply opens with a
+        # <reasoning> block (see _split_reasoning). None once that is decided.
+        self._held: str | None = ""
+        self._reasoning_in_text: str | None = None
+        self._after_block = False           # drop whitespace between block and answer
         self._tools: dict[int, dict] = {}   # index → {id, name, args, extra?}
         self._usage = None
 
@@ -628,8 +726,10 @@ class _OpenAIStream:
                 self._client._remember_reasoning(self._kwargs["model"])
                 self._reasoning.append(reasoning)
             if getattr(delta, "content", None):
-                self._text.append(delta.content)
-                yield delta.content
+                shown = self._show(delta.content)
+                if shown:
+                    self._text.append(shown)
+                    yield shown
             for tc in (getattr(delta, "tool_calls", None) or []):
                 slot = self._tools.setdefault(tc.index, {"id": None, "name": "", "args": ""})
                 if tc.id:
@@ -642,11 +742,39 @@ class _OpenAIStream:
                 # Later argument chunks may omit it; keep what we received.
                 if getattr(tc, "extra_content", None):
                     slot["extra"] = tc.extra_content
+        if self._held:
+            # The stream ended before a block closed: show the text as written.
+            shown, self._held = self._held, None
+            self._text.append(shown)
+            yield shown
+
+    def _show(self, piece: str) -> str:
+        """The part of `piece` a person may see now. A reply that opens with
+        <reasoning> is held until </reasoning> arrives, then the block moves to
+        the trace and only the answer after it is shown."""
+        if self._held is None:
+            if self._after_block:
+                piece = piece.lstrip()
+                self._after_block = not piece
+            return piece
+        self._held += piece
+        start = self._held.lstrip()
+        if not start or _REASONING_OPEN.startswith(start):
+            return ""                       # still could be the opening tag
+        if start.startswith(_REASONING_OPEN) and _REASONING_CLOSE not in start:
+            return ""                       # inside the block, not closed yet
+        reasoning, shown = _split_reasoning(self._held)
+        self._reasoning_in_text = reasoning
+        self._after_block = reasoning is not None and not shown
+        self._held = None
+        return shown
 
     def get_final_message(self):
         blocks = []
         if self._reasoning:
             blocks.append(SimpleNamespace(type="thinking", thinking="".join(self._reasoning)))
+        if self._reasoning_in_text is not None:
+            blocks.append(_reasoning_from_text(self._reasoning_in_text))
         text = "".join(self._text)
         if text:
             blocks.append(SimpleNamespace(type="text", text=text))

@@ -234,8 +234,9 @@ async function pinModel(provider, model, action){
 // ACTIVE provider (settings.provider) can't be disabled (server guards too).
 // A model server on this computer (the "local" row) needs an address, not a
 // key: its first field is the address, and the key, when there is one, is
-// optional. It counts as set up once it is the current provider or has an
-// address saved.
+// optional. It counts as set up once it is the current provider, has an
+// address saved, or a server answers at its default address (the server
+// decides that and reports the card's state).
 function isServerRow(p){
   const first = (p.fields || [])[0];
   return !!(first && !first.secret && first.name.endsWith("_BASE_URL"));
@@ -244,7 +245,8 @@ function isServerRow(p){
 function providerCardStatus(p, st){
   const first = (p.fields || [])[0];
   const keySet = isServerRow(p)
-    ? !!(first.configured || p.key === st.provider)
+    ? !!(first.configured || p.key === st.provider
+         || (p.status && p.status.state && p.status.state !== "not_configured"))
     : !!(first && first.configured);
   if (!keySet) return "unconfigured";
   return (st.disabled_providers || []).includes(p.key) ? "configured" : "enabled";
@@ -265,12 +267,15 @@ function modelsGrid(d){
     ["local", "On this computer", "A model server on your own machine, such as Ollama. What you type stays here."],
   ];
   const known = new Set(tiers.map(([key]) => key));
-  const section = (title, about, cards) => `<div style="margin-bottom:var(--space-6)">
+  const section = (title, about, cards, after = "") => `<div style="margin-bottom:var(--space-6)">
       <h2>${esc(title)}</h2>${about ? `<p class="meta" style="margin:0 0 var(--space-3)">${esc(about)}</p>` : ""}
-      <div class="provgrid">${cards}</div></div>`;
+      <div class="provgrid">${cards}</div>${after}</div>`;
   return tiers.map(([key, title, about]) => {
     const rows = providers.filter(p => (known.has(p.tier) ? p.tier : "maker") === key);
-    return rows.length ? section(title, about, rows.map(p => providerCard(p, st)).join("")) : "";
+    // spec 046: under "On this computer", each model file Ollama keeps gets a
+    // "Look inside" that opens the Model page on it (js/model.js).
+    return rows.length ? section(title, about, rows.map(p => providerCard(p, st)).join(""),
+                                 key === "local" ? mwLookInsideLine(d) : "") : "";
   }).join("") + section("Other keys", "", jevCard(d));
 }
 

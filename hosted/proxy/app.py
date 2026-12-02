@@ -2,8 +2,9 @@
 
 Every tenant container's `waku-platform` provider points here. The proxy
 resolves the tenant from their token, refuses what the free tier does not
-allow, reserves the call's worst case against the person's monthly dollar cap,
-forwards with the platform key, and settles the real cost from the usage
+allow, reserves the call's worst case against the person's Waku credits (or,
+when no balance can be read, their monthly dollar cap), forwards with the
+platform key, and settles the real cost from the usage
 Anthropic reports. Every step before the forward costs nothing upstream, so a
 tenant that calls the proxy in a loop spends only its own slots and rate.
 """
@@ -17,6 +18,7 @@ import time
 import uuid
 from collections import defaultdict, deque
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Protocol
 
 from aiohttp import web
@@ -24,15 +26,15 @@ from aiohttp import web
 from hosted import jsonsock, log
 from hosted.core.quota import utc_month
 from hosted.ports.upstream import Upstream
-from hosted.proxy import prices
-from hosted.proxy.admission import Refused, admit, forward_headers
+from hosted.proxy import credits, prices
+from hosted.proxy.admission import Refused, admit, asks_cache, forward_headers
 from hosted.proxy.config import ProxyConfig
 from hosted.proxy.ledger import Ledger
 from hosted.proxy.turns import TurnCharges, turn_id
+from hosted.proxy.wallet import Balance
 
 _LOG = log.get(__name__)
 
-FREE_USED_UP = "Free tier used up. Add your own key in Models."
 SIGN_IN_AGAIN = "This key is not valid. Sign in to Waku again."
 QUEUE_SECONDS = 30.0
 # Where the treg relay answers (spec 004 E). Here rather than in treg.py, which
@@ -51,6 +53,10 @@ CONNECT_LINK_PATH = "/connect/link"
 # The three actions are the whole route: /mail/send matches nothing.
 MAIL_PATH = "/mail/{action:search|read|draft}"
 RATE_WINDOW_SECONDS = 60.0
+# How long Anthropic keeps a five-minute cache entry after its last read or
+# write (spec 039 B2). A prefix seen within this window is reserved at the
+# cache read price.
+CACHE_SECONDS = 300.0
 # Waku-agent spec 011 B1: what one chat turn was charged.
 CHARGES_PATH = re.compile(r"/v1/turns/([^/]+)/charges")
 TURN_HEADER = "X-Waku-Turn"
@@ -65,49 +71,85 @@ Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 class Wallet(Protocol):
     """The person's Waku Memory credits (spec 004 D; hosted/proxy/wallet.py)."""
 
-    async def balance(self, key: str) -> tuple[str, int] | None: ...
+    async def balance(self, key: str) -> Balance | None: ...
     # A future that answers the credits the charge took, or None (turns.py).
     def charge(self, key: str, *, turn_id: str, model: str,
                usd: float) -> asyncio.Future | None: ...
 
 
-# What the person's Waku Memory balance says about a call (spec 004 D).
-OUT_OF_CREDITS = "out"      # a Free person at zero: refused
+# What the person's Waku Memory balance says about a call (spec 004 D, spec 042).
+OUT_OF_CREDITS = "out"      # Waku Memory says no: refused, on any plan
 CREDITS_GOVERN = "credits"  # a balance answered: credits are the limit
 NO_BALANCE = "unknown"      # no key yet, or Waku Memory unreachable: the dollar cap
 
 
-async def wallet_verdict(wallet: Wallet | None, key: str) -> str:
-    """Spec 004 D: one wallet, and "the dollar cap gives way to the person's
-    credit balance". A Free person with no credits left is OUT_OF_CREDITS; a
-    Pro person may go negative, as everywhere else in Waku Memory. Only when
-    no balance can be read does the monthly dollar cap stand in for it.
+@dataclass(frozen=True)
+class Verdict:
+    kind: str                # OUT_OF_CREDITS, CREDITS_GOVERN or NO_BALANCE
+    notice: str = ""         # what to tell the person when kind is OUT_OF_CREDITS
+    state: str | None = None  # "ok", "low" or "empty", when Waku Memory said
+    balance: Balance | None = None  # what Waku Memory answered, when kind is CREDITS_GOVERN
 
-    Until 2026-10-02 the cap was applied to everyone first: a Pro person
-    with 746k credits was refused "Free tier used up" after one research turn
-    on agent.waku.one had spent $1."""
+
+async def wallet_verdict(wallet: Wallet | None, key: str, at: float) -> Verdict:
+    """Spec 042: Waku Memory decides, and the proxy obeys. A balance with
+    `allowed: false` is refused on any plan, with Waku Memory's own `notice`.
+    A balance from an older Waku Memory, without `allowed`, keeps the rule
+    from before: a Free person at zero is refused, and a Pro person may go
+    negative. Only when no balance can be read does the monthly dollar cap
+    stand in for it (spec 004 D).
+
+    Until 2026-11-26 the proxy held the rule itself, "Free at zero", and a Pro
+    account reached -132,565 credits because nothing refused it."""
     if not key or wallet is None:
-        return NO_BALANCE
+        return Verdict(NO_BALANCE)
     try:
         balance = await wallet.balance(key)
     except Exception as exc:
         _LOG.info("credits balance unavailable: %s", exc)
-        return NO_BALANCE
-    if balance is None:
-        return NO_BALANCE
-    if balance[0] == "free" and balance[1] <= 0:
-        return OUT_OF_CREDITS
-    return CREDITS_GOVERN
+        return Verdict(NO_BALANCE)
+    if balance is None or balance.plan == "unknown":
+        # "unknown" is what a Waku Memory that could not read the balance
+        # once answered with a 200; the $1 cap must still apply to it.
+        return Verdict(NO_BALANCE)
+    if balance.allowed is None:
+        refused = balance.plan == "free" and balance.credits_left <= 0
+    else:
+        refused = not balance.allowed
+    if refused:
+        notice = balance.notice or credits.used_up_notice(balance.plan, at)
+        return Verdict(OUT_OF_CREDITS, notice, balance.state)
+    return Verdict(CREDITS_GOVERN, state=balance.state, balance=balance)
 
 
-async def out_of_free_credits(wallet: Wallet | None, key: str) -> bool:
-    """True for a Free person with no credits left. Shared by model calls and
-    treg calls (spec 004 E)."""
-    return await wallet_verdict(wallet, key) == OUT_OF_CREDITS
+def credits_used_up(notice: str) -> Refused:
+    """The one refusal for a person out of credits, for model calls and treg
+    calls alike: Anthropic's 403 shape, the code credits_used_up, and the
+    sentence the person reads."""
+    return Refused(403, "permission_error", notice, code=credits.CREDITS_USED_UP)
+
+
+async def credits_refusal(wallet: Wallet | None, key: str, at: float) -> Refused | None:
+    """The refusal for a person Waku Memory says is out of credits, or None."""
+    verdict = await wallet_verdict(wallet, key, at)
+    return credits_used_up(verdict.notice) if verdict.kind == OUT_OF_CREDITS else None
 
 
 def _answer(refused: Refused) -> web.Response:
     return web.json_response(refused.body(), status=refused.status)
+
+
+#: Bytes per token in the fallback estimate. English text runs about 4 bytes
+#: a token and JSON about 3; a CJK character is 3 bytes and about 1 token. Two
+#: keeps the estimate above the real count for all of them.
+ESTIMATE_BYTES_PER_TOKEN = 2
+
+
+def estimate_input_tokens(body: dict) -> int:
+    """An upper bound on a request's input tokens, for when count_tokens fails."""
+    payload = {k: body[k] for k in ("model", "messages", "system", "tools", "tool_choice") if k in body}
+    size = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    return size // ESTIMATE_BYTES_PER_TOKEN + 1
 
 
 def _overloaded(message: str) -> Refused:
@@ -178,7 +220,13 @@ class MeteringProxy:
         self._mail = mail
         self._turns = turns if turns is not None else TurnCharges(monotonic)
         self._in_flight: dict[str, int] = defaultdict(int)
+        # Waku Memory key -> credits held for that person's calls in flight,
+        # so parallel calls cannot all pass on the same balance.
+        self._held: dict[str, int] = defaultdict(int)
         self._recent: dict[str, deque[float]] = defaultdict(deque)
+        # (tenant, model) -> (prompt-cache tokens the last call read or wrote,
+        # when). Held in memory: a restart costs one call reserved at full price.
+        self._cached: dict[tuple[str, str], tuple[int, float]] = {}
         self._global = asyncio.Semaphore(config.global_concurrent_calls)
 
     def build(self) -> web.Application:
@@ -250,13 +298,14 @@ class MeteringProxy:
         # cap only when it cannot (spec 004 D).
         month = utc_month(at)
         key = self._memory_key(token) if self._memory_key is not None else ""
-        verdict = await wallet_verdict(self._wallet, key)
-        if verdict == OUT_OF_CREDITS:
-            raise Refused(403, "permission_error", FREE_USED_UP)
-        capped = verdict == NO_BALANCE
+        verdict = await wallet_verdict(self._wallet, key, at)
+        self._turns.credits_state(tenant, turn, verdict.state)
+        if verdict.kind == OUT_OF_CREDITS:
+            raise credits_used_up(verdict.notice)
+        capped = verdict.kind == NO_BALANCE
         settled, reserved = self._ledger.spend(tenant, month)
         if capped and settled + reserved >= self._config.monthly_cap_usd:
-            raise Refused(403, "permission_error", FREE_USED_UP)
+            raise self._cap_reached(at)
 
         # --- step 6: the tenant's slots and rate ----------------------------
         self._take_rate(tenant)
@@ -265,9 +314,15 @@ class MeteringProxy:
                           "Too many free-tier calls at once. Try again in a moment.")
         self._in_flight[tenant] += 1
         try:
-            return await self._reserved_call(request, tenant, month, body, key, capped, turn)
+            return await self._reserved_call(request, tenant, month, body, key, verdict, turn)
         finally:
             self._in_flight[tenant] -= 1
+
+    def _cap_reached(self, at: float) -> Refused:
+        # With no balance to read, the plan is not known either. The dollar cap
+        # is the Free tier's limit and resets with the UTC month, which is what
+        # the Free sentence says.
+        return credits_used_up(credits.used_up_notice("free", at))
 
     def _take_rate(self, tenant: str) -> None:
         now = self._monotonic()
@@ -280,32 +335,111 @@ class MeteringProxy:
         recent.append(now)
 
     async def _reserved_call(self, request: web.Request, tenant: str, month: str,
-                             body: dict, key: str, capped: bool,
+                             body: dict, key: str, verdict: Verdict,
                              turn: str = "") -> web.StreamResponse:
         # --- step 7: reserve the worst case ---------------------------------
         model = body["model"]
+        capped = verdict.kind == NO_BALANCE
         try:
             counted = await self._upstream.count_tokens(body)
-        except Exception as exc:  # any failure to count is a refusal to spend
-            _LOG.info("tenant=%s count_tokens failed: %s", tenant, exc)
-            raise _overloaded("The free tier could not size this call. Try again.") from None
-        worst = prices.worst_case(model, input_tokens=counted, max_tokens=body["max_tokens"])
+        except Exception as exc:
+            # A failed count used to refuse the call, and every phone and web
+            # chat turn failed with it (Sean, 2026-11-26). The reservation now
+            # uses an estimate that is always higher than the real count, so
+            # the cap still holds and the turn still runs.
+            counted = estimate_input_tokens(body)
+            _LOG.warning("tenant=%s count_tokens failed, reserving an estimate of %d: %s",
+                         tenant, counted, exc)
+        worst = prices.worst_case(model, input_tokens=counted, max_tokens=body["max_tokens"],
+                                  **self._cache_terms(tenant, model, body))
         settled, reserved = self._ledger.spend(tenant, month)
         if capped and settled + reserved + worst > self._config.monthly_cap_usd:
-            raise Refused(403, "permission_error", FREE_USED_UP)
+            raise self._cap_reached(self._now())
+        held = 0
+        if verdict.kind == CREDITS_GOVERN:
+            held = await self._hold_credits(key, verdict.balance, worst)
         self._ledger.reserve(tenant, month, worst)
 
-        # --- step 8: the global queue ---------------------------------------
         try:
-            await asyncio.wait_for(self._global.acquire(), QUEUE_SECONDS)
-        except TimeoutError:
-            self._ledger.release(tenant, month, worst)
-            raise _overloaded("The free tier is busy. Try again in a moment.") from None
-        try:
-            # --- steps 9 and 10 ---------------------------------------------
-            return await self._forward(request, tenant, month, body, worst, key, turn)
+            # --- step 8: the global queue -----------------------------------
+            try:
+                await asyncio.wait_for(self._global.acquire(), QUEUE_SECONDS)
+            except TimeoutError:
+                self._ledger.release(tenant, month, worst)
+                raise _overloaded("The free tier is busy. Try again in a moment.") from None
+            try:
+                # --- steps 9 and 10 -----------------------------------------
+                return await self._forward(request, tenant, month, body, worst, key, turn)
+            finally:
+                self._global.release()
         finally:
-            self._global.release()
+            # By now a settled call's charge is in the wallet's charged_since,
+            # so the credits pass from this hold to that count with no gap.
+            if held:
+                self._held[key] -= held
+                if self._held[key] <= 0:
+                    del self._held[key]
+
+    async def _hold_credits(self, key: str, balance: Balance | None, worst: float) -> int:
+        """Hold this call's worst case in credits against the person's balance,
+        or refuse it with credits_used_up. Returns the credits held.
+
+        On 2026-11-30 a person with 4,300 credits was allowed a call, because
+        the balance was above zero, and that one call cost 13,097. The check
+        now asks whether the balance covers the call: what Waku Memory said
+        is left, less what this proxy has charged since that answer, less
+        what the person's other calls in flight hold, must be at least this
+        call's worst case.
+
+        The balance is read again here, not taken from step 5: the read is
+        almost always the wallet's cached one, and it carries every charge
+        that settled while this call waited for count_tokens. Nothing awaits
+        between the check and the hold, so two parallel calls cannot both
+        pass on the same credits."""
+        try:
+            fresh = await self._wallet.balance(key)
+        except Exception:
+            fresh = None
+        balance = fresh if fresh is not None else balance
+        if balance is None:
+            return 0
+        if balance.allowed is None and balance.plan != "free":
+            # An older Waku Memory without `allowed`: a Pro person may go
+            # negative there, as wallet_verdict says, so nothing is held.
+            return 0
+        needed = credits.to_credits(worst)
+        usable = balance.credits_left - balance.charged_since - self._held[key]
+        if usable < needed:
+            _LOG.info("credits short: %d usable, this call may cost %d", usable, needed)
+            raise credits_used_up(
+                balance.notice or credits.used_up_notice(balance.plan, self._now()))
+        self._held[key] += needed
+        return needed
+
+    def _cache_terms(self, tenant: str, model: str, body: dict) -> dict:
+        """What the reservation may count as served by the prompt cache.
+
+        A call with a breakpoint reads the prefix the tenant's last call on
+        this model read or wrote, if that was within CACHE_SECONDS, and may
+        write the rest of its input up to its last breakpoint: the agent puts
+        one on the conversation so far, so every call writes the tool results
+        the call before it added. A call without a breakpoint reads nothing
+        from the cache and writes nothing to it."""
+        if not asks_cache(body):
+            return {}
+        seen = self._cached.get((tenant, model))
+        if seen is not None and self._monotonic() - seen[1] < CACHE_SECONDS:
+            return {"cached_tokens": seen[0], "writes_cache": True}
+        return {"writes_cache": True}
+
+    def _remember_cache(self, tenant: str, model: str, usage: dict) -> None:
+        def tokens(name: str) -> int:
+            value = usage.get(name, 0)
+            return value if isinstance(value, int) and value > 0 else 0
+
+        prefix = tokens("cache_read_input_tokens") + tokens("cache_creation_input_tokens")
+        if prefix:
+            self._cached[(tenant, model)] = (prefix, self._monotonic())
 
     async def _forward(self, request: web.Request, tenant: str, month: str,
                        body: dict, worst: float, key: str,
@@ -319,6 +453,9 @@ class MeteringProxy:
             _LOG.warning("tenant=%s upstream unreachable: %s", tenant, exc)
             raise _overloaded("The free tier could not reach the model. Try again.") from None
 
+        # A turn Bedrock answered is priced and charged as the model that ran
+        # it, not the one the tenant asked for (spec 043).
+        model = upstream.model or model
         streaming = upstream.status < 300 and "text/event-stream" in upstream.content_type
         usage = _StreamUsage() if streaming else None
         response = web.StreamResponse(status=upstream.status)
@@ -366,6 +503,7 @@ class MeteringProxy:
         if usage is not None:
             if usage.final:
                 actual = prices.cost(model, usage.usage)
+                self._remember_cache(tenant, model, usage.usage)
             else:
                 actual = worst        # a cut stream: the call may have been billed
                 _LOG.warning("tenant=%s stream ended without usage; charged %.6f", tenant, worst)
@@ -376,6 +514,7 @@ class MeteringProxy:
                 reported = None
             if isinstance(reported, dict):
                 actual = prices.cost(model, reported)
+                self._remember_cache(tenant, model, reported)
             elif status >= 300:
                 self._ledger.release(tenant, month, worst)   # refused, not billed
                 return 0.0

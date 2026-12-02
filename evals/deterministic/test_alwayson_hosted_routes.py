@@ -281,8 +281,11 @@ def test_a_hosted_dashboard_fires_a_timer_that_came_due_while_it_was_stopped(
     assert seen == ["timer"]
 
 
-def test_a_dashboard_on_a_persons_own_machine_starts_no_worker(home, monkeypatch, capsys):
+def test_a_dashboard_told_not_to_serve_starts_no_worker(home, monkeypatch, capsys):
+    """WAKU_DASHBOARD_SERVE=0: the listeners are left to `waku serve`, as they
+    were for everyone before the dashboard learned to start them."""
     monkeypatch.delenv("WAKU_HOSTED", raising=False)
+    monkeypatch.setenv("WAKU_DASHBOARD_SERVE", "0")
     conn = connect(home)
     events.insert(conn, source="slack", external_id="Ev1", session_id="s", payload={})
     conn.close()
@@ -302,3 +305,58 @@ def test_a_dashboard_on_a_persons_own_machine_starts_no_worker(home, monkeypatch
 
     assert observed == {"lock_free": True}
     assert [row.status for row in _rows(home)] == ["pending"]
+
+
+def test_a_dashboard_on_a_persons_own_machine_starts_the_listeners(home, monkeypatch, capsys):
+    """One command is enough: the dashboard starts what `waku serve` runs, and
+    stops it when the dashboard stops."""
+    monkeypatch.delenv("WAKU_HOSTED", raising=False)
+    monkeypatch.delenv("WAKU_DASHBOARD_SERVE", raising=False)
+    calls: list[str] = []
+
+    class _Service:
+        def stop(self) -> None:
+            calls.append("stop")
+
+    def start(settings):
+        calls.append("start")
+        return _Service()
+
+    monkeypatch.setattr(dashboard, "_start_local_serve", start)
+    _run_main(monkeypatch, lambda: None)
+
+    assert calls == ["start", "stop"]
+
+
+def test_a_hosted_dashboard_never_starts_the_local_listeners(home, hosted, monkeypatch, capsys):
+    monkeypatch.delenv("WAKU_DASHBOARD_SERVE", raising=False)
+    monkeypatch.setattr(handover, "_agent_run", lambda settings, log: (lambda session_id, batch: None))
+    calls: list[str] = []
+    monkeypatch.setattr(dashboard, "_start_local_serve", lambda settings: calls.append("start"))
+    _run_main(monkeypatch, lambda: None)
+
+    assert calls == []
+
+
+def test_a_running_waku_serve_keeps_the_job(home, monkeypatch, capsys):
+    """Two listeners on one Slack app would answer every message twice. The
+    lock `waku serve` holds decides: the dashboard starts nothing and says so."""
+    from waku.alwayson import serve as serve_mod
+
+    def refuse(self) -> None:
+        raise AlreadyRunning("held")
+
+    monkeypatch.setattr(serve_mod.Service, "start", refuse)
+    assert dashboard._start_local_serve(Settings(home=home)) is None
+    assert "already running" in capsys.readouterr().out
+
+
+def test_listeners_that_cannot_start_do_not_stop_the_dashboard(home, monkeypatch, capsys):
+    from waku.alwayson import serve as serve_mod
+
+    def broken(self) -> None:
+        raise RuntimeError("no network")
+
+    monkeypatch.setattr(serve_mod.Service, "start", broken)
+    assert dashboard._start_local_serve(Settings(home=home)) is None
+    assert "could not start the Slack and GitHub listeners: no network" in capsys.readouterr().out

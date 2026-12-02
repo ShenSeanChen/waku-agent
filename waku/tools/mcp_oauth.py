@@ -13,14 +13,41 @@ dynamically, open the browser, catch the redirect on loopback, exchange the
 code. The SDK does all of it; this file supplies the three things the SDK
 cannot know — where to keep the tokens, how to open a browser, and how to
 catch the callback.
+
+Keeping a sign-in alive is the part the SDK gets wrong on its own, and
+`_FileSharedProvider` below is the fix. An access token lasts an hour and a
+refresh token renews it. The SDK records when a token expires only in memory,
+at the moment it receives the token. A process that loads the token from the
+file again does not know when it was issued, so the SDK treats it as valid
+forever: it sends it expired, gets a 401, and answers the 401 with a full
+sign-in, never a refresh. A chat turn refuses a sign-in (spec 038), so on
+2026-11-25 Waku Memory said "needs a sign-in" a few hours after a fresh one,
+and the token file was never written again. The file now records the expiry
+time, and the provider reads it back.
+
+Several Waku processes share one token file: two dashboards, `waku serve`, a
+script. Waku Memory's authorization server rotates the refresh token on every
+refresh and refuses the old one, so two processes must not spend the same
+refresh token. The provider takes a lock on the file around a refresh, reads
+the file again first, and uses tokens another process already refreshed.
+
+The SDK also forgets where to refresh. It learns the authorization server's
+token endpoint during a sign-in and keeps it in memory only. A process that
+loads the token from the file has no endpoint, so the SDK guesses `/token` on
+the MCP server's own host. Waku Memory's token endpoint is on another host
+and treg's is `/oauth/token`, so on 2026-11-29 every refresh got a 404 and
+each sign-in lasted one hour. The provider now looks the endpoint up, the way
+a sign-in does, before a refresh that has none.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import socket
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -28,7 +55,27 @@ from threading import Thread
 from typing import ClassVar
 from urllib.parse import parse_qs, urlparse
 
+try:
+    import fcntl
+except ImportError:  # Windows has no fcntl: the refused-refresh re-read still helps
+    fcntl = None
+
 from mcp.client.auth import OAuthClientProvider, TokenStorage
+from mcp.client.auth.exceptions import OAuthFlowError
+
+try:  # the SDK's own discovery helpers; an SDK without them refreshes as before
+    from mcp.client.auth.utils import (
+        build_oauth_authorization_server_metadata_discovery_urls,
+        build_protected_resource_metadata_discovery_urls,
+        create_oauth_metadata_request,
+        credentials_match_issuer,
+        handle_auth_metadata_response,
+        handle_protected_resource_response,
+        issuers_match,
+    )
+    _CAN_DISCOVER = True
+except ImportError:
+    _CAN_DISCOVER = False
 from mcp.shared.auth import (
     AuthorizationCodeResult,
     OAuthClientInformationFull,
@@ -60,6 +107,16 @@ CALLBACK_PATH = "/callback"
 # Every sentence that tells the person how long a link lasts reads it through
 # `sign_in_minutes`, so the words cannot drift from the wait.
 SIGN_IN_TIMEOUT = 900.0
+
+
+# A token is refreshed this many seconds before it expires, so a request that
+# sets out with it does not arrive at the server just after it lapsed.
+EXPIRY_MARGIN = 60.0
+
+# How long a process waits for another one to finish its refresh. A refresh is
+# one HTTP request; after this long the holder is presumed stuck, and this
+# process refreshes without the lock rather than stop the turn.
+LOCK_TIMEOUT = 30.0
 
 
 def sign_in_minutes() -> int:
@@ -130,10 +187,29 @@ class FileTokenStorage(TokenStorage):
         tmp.replace(self._path)
 
     async def get_tokens(self):
-        if not self.matches():
-            return None
-        raw = self._read().get("tokens")
-        return OAuthToken.model_validate(raw) if raw else None
+        return self.read_tokens()[0]
+
+    def read_tokens(self) -> tuple[OAuthToken | None, float | None]:
+        """The stored token and the moment the SDK should treat it as expired.
+
+        The SDK computes expiry from `expires_in` when a token arrives, and
+        forgets it when the process ends. `expires_at`, written beside the
+        token, is what survives. A file from before `expires_at` was kept
+        cannot say when its token was issued: one that can be refreshed is
+        treated as expired, which costs one refresh, and one that cannot keeps
+        the SDK's old reading, no expiry known.
+        """
+        data = self._read() if self.matches() else {}
+        raw = data.get("tokens")
+        if not raw:
+            return None, None
+        token = OAuthToken.model_validate(raw)
+        if isinstance(data.get("expires_at"), (int, float)):
+            return token, data["expires_at"] - EXPIRY_MARGIN
+        if token.refresh_token and token.expires_in is not None:
+            # Not 0: the SDK reads an expiry of 0 as "no expiry".
+            return token, 1.0
+        return token, None
 
     def _own(self) -> dict:
         """The file's data, or a fresh start when it belongs to another
@@ -146,7 +222,39 @@ class FileTokenStorage(TokenStorage):
     async def set_tokens(self, tokens) -> None:
         data = self._own()
         data["tokens"] = tokens.model_dump(mode="json", exclude_none=True)
+        # The absolute expiry, so the next process to load this file knows it.
+        data.pop("expires_at", None)
+        if tokens.expires_in is not None:
+            data["expires_at"] = time.time() + int(tokens.expires_in)
         self._write(data)
+
+    async def lock(self):
+        """An exclusive lock on this server's tokens across processes, or None.
+
+        A refresh spends the refresh token, so only one process may hold one
+        in flight. The lock is `flock` on a file beside the tokens, which the
+        operating system releases if the holder dies. This waits on the event
+        loop rather than blocking it, and gives up after LOCK_TIMEOUT."""
+        if fcntl is None:
+            return None
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self._path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        deadline = time.monotonic() + LOCK_TIMEOUT
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return fd
+            except BlockingIOError:
+                if time.monotonic() > deadline:
+                    os.close(fd)
+                    return None
+                await asyncio.sleep(0.05)
+
+    @staticmethod
+    def unlock(fd) -> None:
+        if fd is not None:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
 
     async def get_client_info(self):
         if not self.matches():
@@ -243,8 +351,163 @@ def check_port(storage: FileTokenStorage) -> None:
             f"{sign_in_minutes()} minutes if another sign-in is still open, and ask again.")
 
 
+class SignInNeeded(RuntimeError):
+    """A server asked for a sign-in while a turn was connecting (spec 038).
+
+    A turn never opens a browser: the sign-in it would start blocks the whole
+    turn for up to SIGN_IN_TIMEOUT, on a page nobody asked for. The server is
+    left out of that turn instead, and the person signs in when they choose."""
+
+
+class _QuietSignIn(logging.Filter):
+    """Drop the MCP library's "OAuth flow error" traceback when the error is
+    our own SignInNeeded. The library logs every exception in its sign-in flow
+    with a full traceback, and a lapsed sign-in is not an error: the server is
+    left out of the turn and Waku says so in one line. On 2026-11-29 a lapsed
+    treg sign-in printed a 30-line traceback on every turn. Any other error
+    still logs as before."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        error = record.exc_info[1] if record.exc_info else None
+        return not isinstance(error, SignInNeeded)
+
+
+_SDK_LOGGER = logging.getLogger("mcp.client.auth.oauth2")
+if not any(isinstance(f, _QuietSignIn) for f in _SDK_LOGGER.filters):
+    _SDK_LOGGER.addFilter(_QuietSignIn())
+
+
+class _FileSharedProvider(OAuthClientProvider):
+    """The SDK's provider, made to share one token file with other processes.
+
+    It changes four moments of the SDK's flow, and nothing else:
+
+    - before a refresh with no token endpoint in memory: the endpoint is
+      discovered from the server's metadata, instead of guessed;
+    - loading: the stored expiry is restored with the token, so an hour-old
+      token is refreshed instead of sent;
+    - before a refresh: the lock is taken and the file read again, and tokens
+      another process wrote are used, refreshed only if they expired too;
+    - after a refused refresh: the file is read once more, because a process
+      that takes no lock (an older Waku) may have rotated the token meanwhile.
+
+    These override private methods of `mcp`'s `OAuthClientProvider` (2.x);
+    `evals/deterministic/test_mcp_oauth_refresh.py` fails if they stop being
+    called.
+    """
+
+    def __init__(self, *, storage: FileTokenStorage, **kwargs) -> None:
+        super().__init__(storage=storage, **kwargs)
+        self._file = storage
+
+    async def _initialize(self) -> None:
+        await super()._initialize()
+        self.context.token_expiry_time = self._file.read_tokens()[1]
+
+    def _adopt_file_tokens(self) -> bool:
+        """Take the file's tokens when they differ from the ones in memory.
+
+        Tokens only move forward, so a file that differs was written by a
+        newer refresh or sign-in than the one this process holds."""
+        token, expiry = self._file.read_tokens()
+        mine = self.context.current_tokens
+        if token is None or (mine is not None and
+                             (token.access_token, token.refresh_token)
+                             == (mine.access_token, mine.refresh_token)):
+            return False
+        self.context.current_tokens = token
+        self.context.token_expiry_time = expiry
+        return True
+
+    async def _handle_refresh_response(self, response) -> bool:
+        if response.status_code != 200 and self._adopt_file_tokens() \
+                and self.context.is_token_valid():
+            return True
+        return await super()._handle_refresh_response(response)
+
+    async def _discover_token_endpoint(self):
+        """Find the authorization server's metadata, as a sign-in does.
+
+        An async generator of the discovery requests, which takes each
+        response back: first the resource's metadata, which names the
+        authorization server, then that server's own metadata, which names
+        the token endpoint. It leaves the context as it was when a document
+        is missing, or when the server it names is not the one this client
+        registered with: the refresh token is never sent to another issuer.
+        """
+        ctx = self.context
+        prm = None
+        for url in build_protected_resource_metadata_discovery_urls(None, ctx.server_url):
+            prm = await handle_protected_resource_response(
+                (yield create_oauth_metadata_request(url)))
+            if prm:
+                break
+        auth_server = None
+        if prm:
+            try:
+                await self._validate_resource_match(prm)
+            except OAuthFlowError:
+                return
+            auth_server = self._select_authorization_server(
+                [str(u) for u in prm.authorization_servers])
+        issuer = auth_server or ctx.get_authorization_base_url(ctx.server_url)
+        if not credentials_match_issuer(ctx.client_info, issuer, ctx.client_metadata_url):
+            return
+        for url in build_oauth_authorization_server_metadata_discovery_urls(
+                auth_server, ctx.server_url):
+            ok, found = await handle_auth_metadata_response(
+                (yield create_oauth_metadata_request(url)))
+            if not ok:
+                return
+            if found:
+                if issuers_match(str(found.issuer), issuer):
+                    ctx.protected_resource_metadata = prm
+                    ctx.auth_server_url = auth_server
+                    ctx.oauth_metadata = found
+                return
+
+    async def _auth_flow(self, request):
+        if not self._initialized:
+            await self._initialize()
+        held = None
+        if not self.context.is_token_valid() and self.context.can_refresh_token():
+            held = await self._file.lock()
+            self._adopt_file_tokens()
+        try:
+            if (_CAN_DISCOVER and self.context.oauth_metadata is None
+                    and not self.context.is_token_valid()
+                    and self.context.can_refresh_token()):
+                # The refresh is about to be sent: learn where it goes.
+                finder = self._discover_token_endpoint()
+                try:
+                    lookup = await finder.__anext__()
+                    while True:
+                        lookup = await finder.asend((yield lookup))
+                except StopAsyncIteration:
+                    pass
+        except BaseException:
+            self._file.unlock(held)
+            raise
+        flow = super()._auth_flow(request)
+        try:
+            outgoing = await flow.__anext__()
+            while True:
+                if outgoing is request and held is not None:
+                    # The refresh is over and written: the request itself, and
+                    # any sign-in after it, run without holding other processes.
+                    self._file.unlock(held)
+                    held = None
+                response = yield outgoing
+                outgoing = await flow.asend(response)
+        except StopAsyncIteration:
+            return
+        finally:
+            self._file.unlock(held)
+            await flow.aclose()
+
+
 def build_provider(server_url: str, server_name: str, home: Path,
-                   open_url=None) -> OAuthClientProvider:
+                   open_url=None, on_sign_in_needed=None) -> OAuthClientProvider:
     """The provider the HTTP client authenticates with.
 
     `OAuthClientProvider` is an httpx auth flow, so it attaches to the client
@@ -255,6 +518,14 @@ def build_provider(server_url: str, server_name: str, home: Path,
     `open_url`, when given, is handed the sign-in link in place of the
     browser this machine would open (spec 025): a chat reply or the dashboard
     shows the link, and the person opens it on the computer Waku runs on.
+
+    `on_sign_in_needed`, when given, means a turn is connecting (spec 038): a
+    sign-in is reported to it by server name and refused, and nothing opens.
+    A refresh of an existing token still happens silently, since the SDK
+    calls this handler only when no token can be refreshed.
+
+    The provider is `_FileSharedProvider`, which keeps a sign-in alive across
+    processes and restarts (the module docstring says why).
     """
     storage = FileTokenStorage(home, server_name, server_url)
     port = callback_port(storage)
@@ -269,6 +540,11 @@ def build_provider(server_url: str, server_name: str, home: Path,
     )
 
     async def redirect_handler(authorization_url: str) -> None:
+        if on_sign_in_needed is not None:
+            # A turn is connecting (spec 038): say so and stop, before any
+            # browser opens or any callback port is held.
+            on_sign_in_needed(server_name)
+            raise SignInNeeded(f"'{server_name}' needs a sign-in")
         if open_url is not None:
             open_url(authorization_url)
             return
@@ -313,7 +589,7 @@ def build_provider(server_url: str, server_name: str, home: Path,
             code=result["code"], state=result.get("state"), iss=result.get("iss")
         )
 
-    return OAuthClientProvider(
+    return _FileSharedProvider(
         server_url=server_url,
         client_metadata=metadata,
         storage=storage,

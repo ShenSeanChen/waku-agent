@@ -141,6 +141,11 @@ BACKGROUND_AWARE = {
     "hosted.js": {
         "loadHostedSlack": r'fetch\("/hosted/slack",\s*background\s*\?\s*\{headers:\s*BG\}\s*:\s*undefined\)',
     },
+    # spec 046: the Model page asks Ollama every 2s what is loaded, through
+    # its one GET wrapper
+    "model.js": {
+        "mwGet": r'background\s*\?\s*\{headers:\s*BG\}\s*:\s*undefined',
+    },
 }
 
 def _read(name: str) -> str:
@@ -264,6 +269,10 @@ NETWORK_CALLERS = {
     ("compare.js", "loadMemoryStores"): "user",
     ("diagram.js", "pollEvents"): "background",
     ("dock.js", "newChat"): "user",
+    # what a local model can do (think, or not) is asked once per model and
+    # kept for the page's life; a hosted tenant never has the local provider
+    ("dock.js", "syncThinkSwitch"): "user",
+    ("dock.js", "toggleLocalThinking"): "user",
     ("dock.js", "loadThreadInto"): "background",
     ("dock.js", "switchTo"): "user",
     # spec 008: the embedded chat never polls; it reads its header's state when
@@ -275,6 +284,10 @@ NETWORK_CALLERS = {
     ("judgment.js", "loadJudgmentArena"): "background",
     ("judgment.js", "runJudgmentArena"): "user",
     ("main.js", "refresh"): "background",
+    # the sidebar's star count: one read of api.github.com at page load, cached
+    # six hours. It never reaches this server or a hosted gateway, so there is
+    # no container for it to keep awake and no header to carry.
+    ("main.js", "loadGithubStars"): "user",
     ("observe.js", "loadObservability"): "background",
     ("hosted.js", "loadHostedSlack"): "background",   # spec 030: the Slack card's facts, from the gateway
     ("observe.js", "obsJudge"): "user",   # spec 015: the "Judge this turn" click
@@ -298,12 +311,20 @@ NETWORK_CALLERS = {
     ("models.js", "loadModalModels"): "user",
     ("models.js", "submitProviderModal"): "user",
     ("render.js", "sendChat"): "user",
+    ("render.js", "snoozeSignIn"): "user",
+    ("render.js", "signInTo"): "user",
     ("util.js", "revealFile"): "user",
     ("util.js", "postJSON"): "primitive",
     ("views.js", "runQuery"): "user",
     ("views.js", "saveConnection"): "user",
     ("views.js", "testConnection"): "user",
     ("views.js", "saveProvider"): "user",
+    # spec 046, the LLM page: its one GET wrapper (the 2s poll passes true)
+    # and the Run button
+    ("model.js", "mwGet"): "background",
+    ("model.js", "mwStartRun"): "user",
+    ("model.js", "mwInstallGo"): "user",      # Install a model: a press, a yes, one download
+    ("model.js", "mwOpenTerminal"): "user",   # the Ollama button: one click, one Terminal
 }
 
 # The other ways a browser can put bytes on the wire, denied by name. This is
@@ -388,6 +409,14 @@ DECLARED_TIMERS = {
         {'() => { btn.textContent = orig; btn.classList.remove("copied"); }'},
     ("util.js", "copyMsg", "setTimeout"):
         {'() => { btn.textContent = orig; btn.classList.remove("copied"); }'},
+    # spec 046, the Model page. Filling the page in once its markup is in place:
+    ("model.js", "<top level>", "setTimeout"): {"mwMount"},
+    # the five stations lighting in order, and the playback cursor: repaint only
+    ("model.js", "mwStartPass", "setTimeout"): {"fn"},
+    ("model.js", "mwSchedule", "setTimeout"): {"mwSlowTick", "mwLiveTick"},
+    # what Ollama holds in memory, every 2s while the page is open (mwPsTick
+    # calls mwPollPs(true)), and the unload countdown's repaint
+    ("model.js", "mwStartPolling", "setInterval"): {"mwPsTick", "mwMemTick"},
 }
 
 
