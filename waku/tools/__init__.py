@@ -108,6 +108,12 @@ def build_registry(conn: sqlite3.Connection, settings: Settings, memory=None,
         for t in apple.make_tools():
             registry.register(t)
 
+    # Read local PDF files (issue #471): opt-in, behind the [pdf] extra.
+    if settings.pdf_tools:
+        from waku.tools import pdf
+
+        registry.register(pdf.make_tool())
+
     # Read-only GitHub via the gh CLI (opt-in; uses gh's own auth, no token here).
     if getattr(settings, "gh_tool", False):
         from waku.tools import github
