@@ -1112,6 +1112,14 @@ which holds the platform key and nothing else does:
   tenant's turn and a turn the proxy never saw answer 404. `credits` is null
   while a charge is pending or after one failed. The chat's receipt line
   shows these numbers (waku-agent spec 011; `hosted/proxy/turns.py`).
+- **Which app a turn came from.** The iPhone app, the Android app and
+  waku.one send `X-Waku-Client: waku-ios/1.2.2` (waku-memory spec 108). The
+  gateway passes it to the container, the container puts it on that turn's
+  model calls, and the proxy adds it to the `POST /agent-usage` charge, where
+  Waku Memory records it as the usage row's harness. Each hop keeps it only
+  when it matches `waku-(ios|android|web)/<version>` and drops it otherwise,
+  and nothing uses it except that label (`hosted/core/client.py`). It never
+  reaches Anthropic.
 
 `config/proxy.env` holds all of it. `ledger.db` holds each person's spend.
 

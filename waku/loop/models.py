@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -415,6 +416,18 @@ def get_client(settings: Settings):
 # metering proxy in hosted/proxy/.
 PLATFORM = "waku-platform"
 
+# Which first-party app the turn came from (waku-memory spec 108), e.g.
+# `waku-ios/1.2.2`. The hosted gateway passes it in only when well-formed;
+# it is checked again here and at the proxy, and used for nothing but the
+# harness on Waku Memory's usage row. Same shape as hosted/core/client.py.
+CLIENT_HEADER = "X-Waku-Client"
+_CLIENT_SHAPE = re.compile(r"waku-(ios|android|web)/[\w.\-]{1,40}", re.ASCII)
+
+
+def client_name(value: str | None) -> str:
+    """The X-Waku-Client value when it is well-formed, else ""."""
+    return value if value and _CLIENT_SHAPE.fullmatch(value) else ""
+
 
 class _TaggedMessages:
     def __init__(self, owner: TurnTagged) -> None:
@@ -427,6 +440,8 @@ class _TaggedMessages:
         headers = {**(kwargs.get("extra_headers") or {}), **self._owner.auth_headers()}
         if self._owner.turn_id:
             headers["X-Waku-Turn"] = self._owner.turn_id
+        if self._owner.client_name:
+            headers[CLIENT_HEADER] = self._owner.client_name
         kwargs["extra_headers"] = headers
         return kwargs
 
@@ -453,6 +468,7 @@ class TurnTagged:
     def __init__(self, client) -> None:
         self.client = client
         self.turn_id = ""
+        self.client_name = ""   # X-Waku-Client for this turn, or ""
         self.messages = _TaggedMessages(self)
 
     def __getattr__(self, name: str):

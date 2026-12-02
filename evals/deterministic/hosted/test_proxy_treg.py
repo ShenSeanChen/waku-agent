@@ -58,7 +58,7 @@ class FakeWallet:
             raise OSError("api.waku.one unreachable")
         return Balance(self.plan, self.left, allowed=self.allowed, notice=self.notice)
 
-    def charge(self, key, *, turn_id, model, usd):
+    def charge(self, key, *, turn_id, model, usd, client=""):
         self.charges.append({"key": key, "turn_id": turn_id, "model": model, "usd": usd})
 
 

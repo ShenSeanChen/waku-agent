@@ -34,6 +34,7 @@ from aiohttp import web
 from yarl import URL
 
 from hosted import log
+from hosted.core import client as waku_client
 from hosted.core import idle, policy, quota
 from hosted.gateway import answers, embed, guards
 from hosted.gateway.launch import (
@@ -88,6 +89,10 @@ REQUEST_HEADERS = ("Content-Type", "Accept", policy.BACKGROUND_HEADER)
 # gateway leaves it on the request object for GET /embed/chat alone, and _send
 # writes it from there; a browser that sends its own copy is not heard, because
 # the name is not in the tuple above.
+# AND ONE THAT IS COPIED ONLY WHEN WELL-FORMED: X-Waku-Client, the app the
+# person is using (waku-ios/1.2.2), which the container passes to the proxy
+# and the proxy to Waku Memory's usage row. Attribution only; anything not
+# shaped like hosted/core/client.py's pattern is dropped (spec 108).
 SKIPPED_AUTO_HEADERS = ("User-Agent", "Accept-Encoding")
 
 METHODS_WITH_A_BODY = frozenset({"POST", "PUT", "PATCH"})
@@ -275,6 +280,9 @@ class ContainerForwarder:
             value = request.headers.get(name)
             if value is not None:
                 out[name] = value
+        named = waku_client.client_name(request.headers.get(waku_client.HEADER))
+        if named:
+            out[waku_client.HEADER] = named
         if length:
             # The length of what is actually being sent, not the length the
             # caller claimed: a filtered body was re-serialised and is a
