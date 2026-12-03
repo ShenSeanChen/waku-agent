@@ -75,7 +75,7 @@ class Wallet(Protocol):
     async def balance(self, key: str) -> Balance | None: ...
     # A future that answers the credits the charge took, or None (turns.py).
     def charge(self, key: str, *, turn_id: str, model: str, usd: float,
-               client: str = "") -> asyncio.Future | None: ...
+               client: str = "", chat_turn: str = "") -> asyncio.Future | None: ...
 
 
 # What the person's Waku Memory balance says about a call (spec 004 D, spec 042).
@@ -481,7 +481,7 @@ class MeteringProxy:
                 # Read here, never forwarded upstream; attribution only.
                 client = waku_client.client_name(request.headers.get(waku_client.HEADER))
                 charge = self._wallet.charge(key, turn_id=uuid.uuid4().hex, model=model,
-                                             usd=charged, client=client)
+                                             usd=charged, client=client, chat_turn=turn)
             self._turns.model_call(tenant, turn, charged, charge)
         return response
 
