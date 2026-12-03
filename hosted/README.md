@@ -1120,6 +1120,11 @@ which holds the platform key and nothing else does:
   when it matches `waku-(ios|android|web)/<version>` and drops it otherwise,
   and nothing uses it except that label (`hosted/core/client.py`). It never
   reaches Anthropic.
+- **Which chat message a charge belongs to.** One message makes several model
+  calls, and each is charged on its own with a fresh `turn_id`, the
+  idempotency key. The proxy also sends the container's `X-Waku-Turn` on each
+  charge, so Waku Memory's admin counts one message once. An id that is not
+  `[A-Za-z0-9_-]{1,64}` is dropped, and an older Waku Memory ignores the header.
 
 `config/proxy.env` holds all of it. `ledger.db` holds each person's spend.
 

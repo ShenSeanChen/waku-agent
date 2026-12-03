@@ -363,15 +363,17 @@ class FakeWallet:
         self.allowed, self.notice = allowed, notice
         self.charges: list[tuple[str, str, float]] = []
         self.clients: list[str] = []
+        self.chat_turns: list[str] = []
 
     async def balance(self, key):
         if self.raises:
             raise OSError("api.waku.one unreachable")
         return Balance(self.plan, self.left, allowed=self.allowed, notice=self.notice)
 
-    def charge(self, key, *, turn_id, model, usd, client=""):
+    def charge(self, key, *, turn_id, model, usd, client="", chat_turn=""):
         self.charges.append((key, model, usd))
         self.clients.append(client)
+        self.chat_turns.append(chat_turn)
 
 
 class WalletRig(Rig):
@@ -416,6 +418,28 @@ def test_the_app_a_call_came_from_reaches_the_charge_only_when_well_formed(
     assert status == 200
     assert wallet.clients == [charged_as]
     assert all("x-waku-client" not in {k.lower() for k in h} for h in upstream_headers)
+
+
+@pytest.mark.parametrize(("sent", "charged_as"), [
+    ({"X-Waku-Turn": "t_0123456789abcdef"}, "t_0123456789abcdef"),
+    ({}, ""),
+    ({"X-Waku-Turn": "bad turn"}, ""),
+    ({"X-Waku-Turn": "t" * 65}, ""),
+])
+def test_the_chat_turn_reaches_the_charge_only_when_well_formed(tmp_path, sent, charged_as):
+    """Waku-memory spec 108: the charge carries the person's chat turn, so
+    the admin counts messages, not model calls. It never reaches Anthropic."""
+    wallet = FakeWallet()
+
+    async def go():
+        async with WalletRig(tmp_path, FakeUpstream(), wallet) as rig:
+            status = (await rig.call(headers=sent))[0]
+            return status, rig.upstream.headers
+
+    status, upstream_headers = _run(go())
+    assert status == 200
+    assert wallet.chat_turns == [charged_as]
+    assert all("x-waku-turn" not in {k.lower() for k in h} for h in upstream_headers)
 
 
 def test_a_free_person_at_zero_credits_never_reaches_anthropic(tmp_path):
