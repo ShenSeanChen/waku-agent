@@ -15,7 +15,7 @@ from waku.db import connect
 from waku.loop import prefix, trim
 from waku.loop.agent import LoopResult, Observer, run_loop
 from waku.loop.models import PLATFORM, get_client
-from waku.memory import brain, reports, tool_note
+from waku.memory import brain, fetch_first, reports, tool_note
 from waku.ops import receipt as receipts
 from waku.ops.tracing import Tracer, compose, metered
 from waku.plugins import store as plugin_store
@@ -428,6 +428,20 @@ class Waku:
         verbatim so the graph's full_agent node calls the SAME code as the
         flag-off default — loop-as-a-node can never drift from loop-as-default."""
         system = self.session.build_system(user_message, notify=notify)
+        research = self.brain_search is not None and brain.is_research(
+            self.memory.skills.match(user_message))
+        # Spec 039 G1: when the retrieval gate (run by build_system) said this
+        # message needs memory, search Waku Memory now, so the model needs no
+        # loop call just to ask for the search. What it finds goes at the end
+        # of the system prompt, after the cache breakpoint. A research turn
+        # reads first in its own way below.
+        fetched = brain.ReadFirst()
+        if self.brain_search is not None and self.memory.gate_query and not research:
+            notify("tool_start", {"tool": brain.TOOL, "call_id": fetch_first.CALL_ID})
+            fetched = fetch_first.fetch(self.brain_search, self.memory.gate_query)
+            for call in fetched.calls:
+                notify("tool", call)
+            system += fetched.context
         # Working memory is a bounded window: only the last N turns (2 rows
         # each) enter the prompt, so context/cost/latency stay flat no matter
         # how long the conversation runs. Older turns live in state.db and
@@ -459,9 +473,8 @@ class Waku:
         # Spec 009 A: research starts from what the company brain already
         # knows. The searches run here, before the model's first call, and
         # are shown as tool calls; a failed search is skipped, never fatal.
-        known = brain.ReadFirst()
-        if self.brain_search is not None and brain.is_research(
-                self.memory.skills.match(user_message)):
+        known = fetched
+        if research:
             known = brain.read_first(user_message, self.brain_search, self.brain_get)
             for call in known.calls:
                 notify("tool", call)

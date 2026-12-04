@@ -91,10 +91,13 @@ def _six_loop_turn(step) -> CountingClient:
     return client
 
 
-def test_a_six_loop_turn_resends_far_less_tool_output():
+def test_a_six_loop_turn_resends_far_less_tool_output(monkeypatch):
     """before: 50 KB results ride along on every later call, 750k characters.
     after:  each result is sent whole once, then as its 2,000-character
-            opening: under 400k characters, and the drop grows with every loop."""
+            opening: under 400k characters, and the drop grows with every loop.
+    The first-read budget (trim.cap_result, spec 039) is lifted here, so
+    this measures shrink_seen alone; test_tool_result_cap.py covers it."""
+    monkeypatch.setattr(trim, "RESULT_CHARS", 10**9)
     before = _six_loop_turn(None)
     after = _six_loop_turn(trim.chain(reports.shrink_read, trim.shrink_seen))
     assert sum(before.sent) > 700_000, before.sent
@@ -104,7 +107,10 @@ def test_a_six_loop_turn_resends_far_less_tool_output():
     assert sum(after.sent) < 0.5 * sum(before.sent), (sum(before.sent), sum(after.sent))
 
 
-def test_the_newest_results_reach_the_model_whole():
+def test_the_newest_results_reach_the_model_whole(monkeypatch):
+    """Whole, that is, up to the first-read budget, lifted here: 50 KB
+    results are over it (test_tool_result_cap.py)."""
+    monkeypatch.setattr(trim, "RESULT_CHARS", 10**9)
     after = _six_loop_turn(trim.chain(reports.shrink_read, trim.shrink_seen))
     for call, newest in enumerate(after.newest[1:]):
         assert newest == [_comments(call)], f"call {call + 1} got its newest result cut"
