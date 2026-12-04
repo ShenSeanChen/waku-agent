@@ -482,10 +482,16 @@ goes on without it.
 When the retrieval gate says a message needs memory and Waku Memory is
 connected, any turn that is not research runs one `memory.search` with the
 gate's query before the model's first call (spec 039 G1,
-`waku/memory/fetch_first.py`). The hits go into the system prompt under
-"What Waku Memory holds for this message", after the cache breakpoint, and
-the model answers in one loop call instead of spending its first call on
-asking for the search. The search is shown and counted as Used the same way
+`waku/memory/fetch_first.py`). The search joins the conversation as if the
+model had made it: after the person's message come an assistant `tool_use`
+for `waku_memory_memory_search` with the search's arguments and its
+`tool_result`, and the model answers in one loop call instead of spending
+its first call on asking for the search. Results put in the system prompt
+were not enough: on 2026-12-04 the model searched again in 12 of 21 memory
+questions. A provider off Anthropic's wire, or a model not shown the search
+tool, still gets the hits in the system prompt under "What Waku Memory holds
+for this message", after the cache breakpoint. The call is never saved to
+history or the chat log. The search is shown and counted as Used the same way
 as research's, and the model keeps its memory tools for a second search. A
 search that fails, or takes over 3 seconds, is skipped. The search waits for
 the gate rather than running beside it: Waku Memory counts every memory a
