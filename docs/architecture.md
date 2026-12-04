@@ -461,8 +461,13 @@ whole report the model fetched itself to its digest before each later call
 (`reports.shrink_read`, passed to `run_loop` as `trim`). The same `trim`
 step then cuts every other tool result longer than 4,000 characters that the
 model has already read to its first 2,000 characters and a note
-(`waku/loop/trim.py`); the newest results are always sent whole, and the trace
-keeps every output whole. Each search is shown as
+(`waku/loop/trim.py`); the newest results are sent whole up to one budget,
+and the trace keeps every output whole. That budget (spec 039) is 24,000
+characters, about 8,000 tokens: a longer result reaches the model, the first
+time it reads it, as its opening and a note that says it was trimmed, how long
+it was, and how to ask for less. A `memory_recall` is told to search or get
+instead, because recall takes no limit (2026-12-04: one recall answered
+188,140 tokens). Each search is shown as
 a `waku_memory_memory_search` tool call (waku.one reads its `entries` as
 Used), the `done` payload and the turn's meta carry them as `used`, and the
 dashboard's chat lists them under "Used from memory": a report as its title
@@ -471,6 +476,21 @@ or JSON (a search snippet of a report often starts inside its Sources
 block). The searches are not
 folded into the chat log. A failed search is logged and skipped; the turn
 goes on without it.
+
+### A memory question reads Waku Memory first
+
+When the retrieval gate says a message needs memory and Waku Memory is
+connected, any turn that is not research runs one `memory.search` with the
+gate's query before the model's first call (spec 039 G1,
+`waku/memory/fetch_first.py`). The hits go into the system prompt under
+"What Waku Memory holds for this message", after the cache breakpoint, and
+the model answers in one loop call instead of spending its first call on
+asking for the search. The search is shown and counted as Used the same way
+as research's, and the model keeps its memory tools for a second search. A
+search that fails, or takes over 3 seconds, is skipped. The search waits for
+the gate rather than running beside it: Waku Memory counts every memory a
+search returns as read, so a search started for a message that needed no
+memory would count reads nobody made.
 
 Consolidation never keeps the assistant's own operating state: a treg balance,
 credits, billing, a 402 or 429, a rate limit, a tool error or a token count
@@ -592,8 +612,8 @@ shows those instead. A proxy that does not know the turn leaves the estimate.
 - `waku/memory/` — semantic (FTS5), episodic and procedural (SKILL.md) memory,
   plus `retrieval_gate.py` (hero 1: does this turn need memory?) and
   `consolidation.py` (every N exchanges), `reports.py` (a research report
-  goes to Waku Memory whole) and `brain.py` (a research turn reads Waku Memory
-  first).
+  goes to Waku Memory whole), `brain.py` (a research turn reads Waku Memory
+  first) and `fetch_first.py` (so does a memory question, once the gate says so).
 - `waku/ops/` — tracing (JSONL + OTel), the dashboard (localhost:7777),
   `release_gate.py`, and `compare_history.py` (the Compare arena's own JSONL
   scoreboard, never `state.db`).

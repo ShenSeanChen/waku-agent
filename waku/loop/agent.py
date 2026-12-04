@@ -26,6 +26,7 @@ from typing import Any
 
 import anthropic
 
+from waku.loop.trim import cap_result
 from waku.tools.registry import ToolRegistry
 
 # Observers let the gateway show tool calls live and let ops/tracing record
@@ -338,8 +339,11 @@ def run_loop(
                 event["denied"] = True
             result.tool_calls.append(event)
             notify("tool", event)
+            # Spec 039: the model reads at most RESULT_CHARS (trim.py) of one
+            # result; the event above keeps it whole for the trace.
             tool_results.append(
-                {"type": "tool_result", "tool_use_id": call.id, "content": output}
+                {"type": "tool_result", "tool_use_id": call.id,
+                 "content": cap_result(call.name, output)}
             )
         messages.append({"role": "user", "content": tool_results})
 
