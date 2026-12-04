@@ -2119,7 +2119,7 @@ def main() -> None:
             # before the loop is not the slow first one.
             threading.Thread(target=browser_agent.warm_up, daemon=True,
                              name="agent-warm-up").start()
-        print(f"Waku dashboard →http://localhost:{port}  (Ctrl-C to stop)")
+        print(f"Waku dashboard → http://localhost:{port}  (Ctrl-C to stop)")
         try:
             server.serve_forever()
         finally:
