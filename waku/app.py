@@ -14,7 +14,7 @@ from waku.config import Settings, load_settings
 from waku.db import connect
 from waku.loop import prefix, trim
 from waku.loop.agent import LoopResult, Observer, run_loop
-from waku.loop.models import PLATFORM, get_client
+from waku.loop.models import PLATFORM, PROVIDERS, get_client
 from waku.memory import brain, fetch_first, reports, tool_note
 from waku.ops import receipt as receipts
 from waku.ops.tracing import Tracer, compose, metered
@@ -387,6 +387,21 @@ class Waku:
         self._stop_threads = [t for t in self._stop_threads if t.is_alive()] + [self.stop_thread]
         self.stop_thread.start()
 
+    def _search_tool_for_calls(self) -> str | None:
+        """The memory search tool's name when this turn may carry the search
+        it ran before the loop as the model's own call (spec 039 G1), or None
+        for the system-prompt block. Only a provider on Anthropic's wire takes
+        the call (fetch_first's docstring says why the others do not), and
+        only while the model is shown the tool: a request that calls a tool
+        it does not offer is refused."""
+        provider = PROVIDERS.get(self.settings.provider)
+        if provider is None or provider.kind != "anthropic":
+            return None
+        name = tool_name(self.mcp_bridge, "memory.search")
+        if not name or name not in {t.name for t in self.tools.visible()}:
+            return None
+        return name
+
     def _recalled(self, result: LoopResult) -> str:
         """Everything this turn read from memory or saved to it, as text: what
         was read before the loop, what the model's own Waku Memory searches,
@@ -432,16 +447,26 @@ class Waku:
             self.memory.skills.match(user_message))
         # Spec 039 G1: when the retrieval gate (run by build_system) said this
         # message needs memory, search Waku Memory now, so the model needs no
-        # loop call just to ask for the search. What it finds goes at the end
-        # of the system prompt, after the cache breakpoint. A research turn
-        # reads first in its own way below.
+        # loop call just to ask for the search. The search joins the
+        # conversation as the model's own call after the person's message, so
+        # the model does not search again (fetch_first's docstring); a
+        # provider that cannot take that call reads it at the end of the
+        # system prompt instead, after the cache breakpoint. Either way the
+        # cached prefix is unchanged, and the call is never saved to history
+        # or the chat log: the turn's Used list and read_first carry it. A
+        # research turn reads first in its own way below.
         fetched = brain.ReadFirst()
+        searched: list[dict] = []
         if self.brain_search is not None and self.memory.gate_query and not research:
             notify("tool_start", {"tool": brain.TOOL, "call_id": fetch_first.CALL_ID})
             fetched = fetch_first.fetch(self.brain_search, self.memory.gate_query)
             for call in fetched.calls:
                 notify("tool", call)
-            system += fetched.context
+            search_tool = self._search_tool_for_calls()
+            if fetched.calls and search_tool:
+                searched = fetch_first.as_messages(fetched.calls[0], search_tool)
+            else:
+                system += fetched.context
         # Working memory is a bounded window: only the last N turns (2 rows
         # each) enter the prompt, so context/cost/latency stay flat no matter
         # how long the conversation runs. Older turns live in state.db and
@@ -455,7 +480,8 @@ class Waku:
                        if m["role"] == "assistant" and isinstance(m["content"], str) else m
                        for m in history]
         messages = history + [
-            {"role": "user", "content": with_context(user_message, self._turn_context)}]
+            {"role": "user", "content": with_context(user_message, self._turn_context)},
+            *searched]
 
         # Spec 039 F1: say how large each part of this call is, once a turn.
         # The trace keeps the record; a hosted container's log gets one line,

@@ -10,9 +10,23 @@ that search itself, with the gate's query, before the model's first call:
 
     retrieval gate (~0.8 s) ── memory.search (~0.6 s) ── one loop call
 
-What the search found goes into the system prompt after the cache
-breakpoint, so the cached prefix stays the same from turn to turn. The model
-keeps its memory tools, for a second search the first did not cover.
+WHERE THE RESULT GOES. The search goes into the conversation as if the model
+had made it: after the person's message, an assistant turn that calls the
+memory search tool with the search's own arguments, then that call's result
+(as_messages below). The model reads it as a search it already made.
+
+Until 2026-12-04 the result went into the system prompt as a block of text
+that said "search again only for something they do not cover". Measured on
+the hosted service that day, 12 of 21 memory questions called
+waku_memory_memory_search again anyway, and so still took two loop calls.
+
+Only a provider on Anthropic's wire is sent the call. The openai adapter
+(waku/loop/models.py) reads an assistant turn's blocks as SDK objects, and
+Gemini refuses a function call in the current turn that carries no thought
+signature, so every other provider still gets the system-prompt block that
+context() writes. So does a turn whose model is not shown the search tool.
+Neither way changes the cached prefix. The model keeps its memory tools, for
+a second search the first did not cover.
 
 WHY THE SEARCH WAITS FOR THE GATE. Starting it beside the gate would save
 about 0.6 s, but a search is not free to throw away: Waku Memory counts every
@@ -37,6 +51,7 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
 
+from waku.loop.trim import cap_result
 from waku.memory import brain
 
 # How many memories one search asks for. Each is cut to brain.TEXT_CHARS, so
@@ -47,8 +62,9 @@ LIMIT = 6
 WAIT_SECONDS = 3.0
 
 HEADING = "What Waku Memory holds for this message"
-# The call id on the search's `tool_start` and `tool` events. The model never
-# made this call, so it has no id from the model.
+# The call id on the search's `tool_start` and `tool` events, and on the
+# tool_use the conversation carries. The model never made this call, so it
+# has no id from the model. Anthropic takes an id of [a-zA-Z0-9_-] only.
 CALL_ID = "fetch-first"
 
 Search = Callable[[dict], str]
@@ -60,7 +76,9 @@ def fetch(search: Search | None, query: str) -> brain.ReadFirst:
     """One memory.search for `query`, as the same ReadFirst a research turn
     uses: the call to show, the Used list and the prompt block. Empty when
     Waku Memory is not connected or the search failed or timed out. A search
-    that found nothing is still shown, and puts no block in the prompt."""
+    that found nothing is still shown and still goes into the conversation
+    as a call (so the model does not run the same search again), and puts no
+    block in a system prompt."""
     out = brain.ReadFirst()
     if search is None or not query.strip():
         return out
@@ -100,8 +118,9 @@ def _within(seconds: float, call: Callable[[], str]) -> str:
 
 
 def context(used: list[dict]) -> str:
-    """The block the model reads: each memory with its date and id, newest
-    first, and what to do with them."""
+    """The system-prompt block for a provider that is not sent the search as
+    a call, and the text consolidation reads as already recalled: each
+    memory with its date and id, newest first, and what to do with them."""
     newest = sorted(used, key=lambda u: u["created_at"], reverse=True)
     lines = [f"\n{HEADING} (searched before this turn; each item has the date it was saved):"]
     for u in newest:
@@ -110,3 +129,18 @@ def context(used: list[dict]) -> str:
     lines.append("Answer from these when they answer the question. Search Waku Memory "
                  "again only for something they do not cover.")
     return "\n".join(lines)
+
+
+def as_messages(call: dict, tool: str) -> list[dict]:
+    """The search as the conversation carries it: an assistant turn calling
+    `tool`, the name the model is shown (waku_memory_memory_search), with the
+    search's own arguments, then the user turn holding its result, cut the
+    way the loop cuts any result the first time it is read. They go after
+    the person's message, where the model's own call would have been."""
+    return [
+        {"role": "assistant", "content": [
+            {"type": "tool_use", "id": CALL_ID, "name": tool, "input": dict(call["args"])}]},
+        {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": CALL_ID,
+             "content": cap_result(tool, call["output"])}]},
+    ]
