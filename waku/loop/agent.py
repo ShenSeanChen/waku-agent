@@ -275,6 +275,7 @@ def run_loop(
         schemas, sent = tools.schemas(), messages
         if caching:
             schemas, sent = cached_tools(schemas), cached_messages(messages)
+        started = time.perf_counter()   # spec 039: the call's duration_ms
         response = None
         if can_stream:
             try:
@@ -302,7 +303,8 @@ def run_loop(
                 max_tokens=max_tokens,
             )
         notify("llm", {"iteration": iteration, "stop_reason": response.stop_reason,
-                       "usage": _usage(response)})
+                       "usage": _usage(response),
+                       "duration_ms": int((time.perf_counter() - started) * 1000)})
 
         # the assistant's turn (text and/or tool requests) joins working memory
         messages.append({"role": "assistant", "content": response.content})
@@ -366,6 +368,7 @@ def _final_answer(client, model: str, system: str | list[dict], messages: list[d
     schemas, sent = tools.schemas(), messages
     if caching:
         schemas, sent = cached_tools(schemas), cached_messages(messages)
+    started = time.perf_counter()
     try:
         response = client.messages.create(
             model=model, system=final_system, messages=sent,
@@ -377,7 +380,8 @@ def _final_answer(client, model: str, system: str | list[dict], messages: list[d
     # and the receipt counts it apart; final_answer is the flag to look for
     notify("llm", {"iteration": iteration, "kind": "final", "final_answer": True,
                    "stop_reason": response.stop_reason,
-                   "usage": _usage(response)})
+                   "usage": _usage(response),
+                   "duration_ms": int((time.perf_counter() - started) * 1000)})
     text = [b for b in response.content if b.type == "text"]
     if text:
         messages.append({"role": "assistant", "content": text})

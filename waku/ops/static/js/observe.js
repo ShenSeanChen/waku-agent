@@ -217,7 +217,23 @@ function obsTurnHead(t, key){
   const where = t.turn_id ? `turn <code>${esc(t.turn_id)}</code> · ` : "older trace: no turn id or tool durations; times are measured between lines · ";
   const tools = t.loops ? `<span class="wf-tools">${uiButton("Open all", {level: "tertiary", size: "sm", onclick: `obsAllLoops('${key}',${t.loops},true)`})}${
     uiButton("Close all", {level: "tertiary", size: "sm", onclick: `obsAllLoops('${key}',${t.loops},false)`})}</span>` : "";
-  return story + obsTurnBadges(t, key) + errors + `<div class="wf-meta"><span class="meta">${graph}${where}${obsWhen(t.ts)}</span>${tools}</div>`;
+  return story + obsTurnBadges(t, key) + errors + obsTiming(t.timing)
+    + `<div class="wf-meta"><span class="meta">${graph}${where}${obsWhen(t.ts)}</span>${tools}</div>`;
+}
+// Where the turn's time went (spec 039): the first word, then each part in
+// order, from the turn's `timing` line. Nothing for a turn traced before it.
+function obsTiming(m){
+  if (!m) return "";
+  const part = (label, ms) => ms == null ? "" : `${label} ${secs(ms)}`;
+  const loops = (m.loops || []).map(l => `loop ${l.iteration}` +
+    (l.first_token_ms != null ? ` first token ${secs(l.first_token_ms)} of` : "") + ` ${secs(l.duration_ms)}`);
+  const tools = (m.tools || []).map(x => part(esc(x.tool), x.duration_ms));
+  const parts = [part("first word", m.first_word_ms),
+                 m.cold ? `first turn since start (up ${secs(m.process_age_ms)})` : "",
+                 part("gate", m.gate_ms), ...tools, ...loops,
+                 part("after the answer", m.after_answer_ms),
+                 m.consolidation_ms ? part("consolidation", m.consolidation_ms) : ""].filter(Boolean);
+  return parts.length ? `<div class="wf-meta"><span class="meta">time: ${parts.join(" · ")}</span></div>` : "";
 }
 function obsTurns(d){
   const turns = d.turns || [];
