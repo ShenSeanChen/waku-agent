@@ -96,12 +96,14 @@ def subject(message: str) -> str:
     return " ".join(kept) or message.strip()
 
 
-def _entries(text: str) -> list[dict]:
+def entries(text: str) -> list[dict]:
+    """The memories in a memory.search answer, each with an id; [] for an
+    answer that is not memory.search's JSON."""
     try:
-        entries = json.loads(text).get("entries", [])
+        found = json.loads(text).get("entries", [])
     except (ValueError, AttributeError):
         return []
-    return [e for e in entries if isinstance(e, dict) and e.get("id")]
+    return [e for e in found if isinstance(e, dict) and e.get("id")]
 
 
 def _is_report(entry: dict) -> bool:
@@ -167,6 +169,16 @@ def _text(entry: dict) -> str:
     return _clip(_prose(raw))
 
 
+def used_entry(entry: dict) -> dict:
+    """One memory as the turn's Used list holds it: id, prose, the date it
+    was saved, kind, and for a report its title."""
+    report = _is_report(entry)
+    return {"id": entry["id"], "text": _text(entry),
+            "created_at": str(entry.get("created_at") or "")[:10],
+            "kind": entry.get("kind"), "report": report,
+            "title": _title(_raw(entry)) if report else ""}
+
+
 def _report_body(get: Get, memory_id: str) -> str:
     """One earlier report's whole body, read with memory.get, or "" when the
     read failed or the memory is not a report."""
@@ -204,15 +216,11 @@ def read_first(message: str, search: Search | None, get: Get | None = None) -> R
             continue
         out.calls.append({"tool": TOOL, "args": args, "output": text, "read_first": True,
                           "duration_ms": int((time.perf_counter() - started) * 1000)})
-        for entry in _entries(text):
+        for entry in entries(text):
             if entry["id"] in seen:
                 continue
             seen.add(entry["id"])
-            report = _is_report(entry)
-            out.used.append({"id": entry["id"], "text": _text(entry),
-                             "created_at": str(entry.get("created_at") or "")[:10],
-                             "kind": entry.get("kind"), "report": report,
-                             "title": _title(_raw(entry)) if report else ""})
+            out.used.append(used_entry(entry))
     if get is not None:
         for u in [u for u in out.used if u["report"]][:REPORT_LIMIT]:
             body = _report_body(get, u["id"])
