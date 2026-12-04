@@ -389,6 +389,27 @@ curl https://agent.waku.one/v1/conversations \
   -H "Authorization: Bearer <the person's Supabase access token>"
 ```
 
+### Start the container before the question
+
+A container stops after 15 idle minutes, and the first question after that
+waits for it to start (4.2 to 4.8 s on 2026-12-04). The phone's Chat screen
+and the waku.one dock call `POST /v1/warm` when chat opens, with the same
+bearer token and the same steps as `/v1/chat` (spec 039 D1):
+
+```bash
+curl https://agent.waku.one/v1/warm -X POST \
+  -H "Authorization: Bearer <the person's Supabase access token>" \
+  -H "Content-Type: application/json" -d '{}'
+# {"running": true}
+```
+
+It starts the container through `Launcher.prewarm`, inside the running cap,
+and runs no turn: nothing is forwarded and the turn quota is not charged. A
+container already running is left alone. `{"running": false}` means it was not
+started (the fleet is full with nothing to stop, or the start failed); the
+question still starts it. The answer waits for the start, so callers send it
+without waiting. Each client sends it at most once every five minutes.
+
 ### The agent's own chat, in a frame
 
 waku.one shows the person's own chat, the dashboard's chat column and nothing
