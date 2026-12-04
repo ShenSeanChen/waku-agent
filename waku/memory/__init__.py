@@ -81,6 +81,10 @@ class Memory:
         # turn reaches Waku Memory twice. A paused turn's facts it still sends
         # (spec 021 amendment E2). app.py sets it.
         self.plugin_captures = False
+        # Spec 039 G1: the query the retrieval gate gave for the latest
+        # message, or "" when it said the message needs no memory. app.py
+        # searches Waku Memory with it before the model's first call.
+        self.gate_query = ""
 
     @staticmethod
     def _make_fact_store(conn, settings):
@@ -121,6 +125,8 @@ class Memory:
         retrieve, query, reason = retrieval_gate.should_retrieve(
             client, self.settings.small_model, message
         )
+        # A gate that answers retrieve with no query searches for the message.
+        self.gate_query = (query or message) if retrieve else ""
         if notify:
             notify("gate", {"decision": "retrieve" if retrieve else "skip", "reason": reason})
         if not retrieve:
