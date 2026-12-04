@@ -14,7 +14,7 @@ Brand assets
                                   sign-in page, which cannot read waku/
   hosted/gateway/static/waku-mark.svg   the same mark, copied for the same reason
   docs/brand/                     the Waku mark, light and dark variants
-  the names "Waku" and "Waku Memory", and the Waku mark
+  the names "Waku", "Waku Agent" and "Waku Memory", and the Waku mark
 
 The hosted/ copies are listed separately on purpose. hosted/ is under the
 Elastic License 2.0 (hosted/LICENSE) rather than MIT, and neither license
