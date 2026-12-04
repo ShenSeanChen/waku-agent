@@ -538,7 +538,14 @@ its span kind (`tool`, `retrieval` or `memory_write`), `duration_ms`, `ok`
 and on a failure `error`, `cost_usd`, `endpoint_id` and `provider` when the
 result names them, the Waku Memory `query`, `results`, `memory_ids` and
 `retrieval_trace_id`, and its `args` redacted and trimmed to 500 characters.
-Every `llm` line carries `turn_id` and `cost_usd`. Where an OpenTelemetry
+Every `llm` line carries `turn_id`, `cost_usd` and the call's `duration_ms`.
+Every line written inside a turn carries `t_ms`, its moment in milliseconds
+since the turn started, and the turn ends with one `timing` line (spec 039,
+`waku/ops/turn_timing.py`): `cold` (the first turn since the process, and on
+hosted the container, started), the first word, the gate, each model call's
+start, time to first token and length, each tool, consolidation, and the
+time after the answer. The Observability page draws it as one "time:" line
+over the waterfall. Where an OpenTelemetry
 GenAI attribute exists, the OTel export uses it, mapped in one table
 (`GENAI` in `waku/ops/observability.py`). The dashboard's Observability page
 (`GET /api/observability`) reads these lines, and reads a line written
