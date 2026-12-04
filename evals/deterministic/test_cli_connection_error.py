@@ -12,10 +12,18 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import anthropic
+import httpx2
 import openai
 import pytest
 
 NOTICE = "error: model connection failed; check network or proxy settings and retry"
+
+
+def _request():
+    """A real transport request. Both SDKs' connection/timeout exceptions read
+    request.headers at construction time (>3.57), so a bare None breaks on some
+    versions — a real httpx2.Request works on every version."""
+    return httpx2.Request("POST", "https://api.example.com/v1/chat/completions")
 
 
 class _DisconnectedAgent:
@@ -56,10 +64,10 @@ def _run_cli(tmp_path, monkeypatch, capsys, exc):
 @pytest.mark.parametrize(
     "exc",
     [
-        openai.APIConnectionError(request=None),
-        openai.APITimeoutError(request=None),
-        anthropic.APIConnectionError(request=None),
-        anthropic.APITimeoutError(request=None),
+        openai.APIConnectionError(request=_request()),
+        openai.APITimeoutError(request=_request()),
+        anthropic.APIConnectionError(request=_request()),
+        anthropic.APITimeoutError(request=_request()),
     ],
 )
 def test_a_provider_we_cannot_reach_reads_as_one_line_and_exits_non_zero(
@@ -78,10 +86,10 @@ def test_only_a_transport_failure_is_a_connection_notice():
     from waku.loop.agent import connection_notice
 
     for exc in (
-        openai.APIConnectionError(request=None),
-        openai.APITimeoutError(request=None),
-        anthropic.APIConnectionError(request=None),
-        anthropic.APITimeoutError(request=None),
+        openai.APIConnectionError(request=_request()),
+        openai.APITimeoutError(request=_request()),
+        anthropic.APIConnectionError(request=_request()),
+        anthropic.APITimeoutError(request=_request()),
     ):
         assert connection_notice(exc).startswith(NOTICE)
     # A refusal, a bad key, a bug in Waku: none of these is "check the network".
