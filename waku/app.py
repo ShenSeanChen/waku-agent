@@ -402,6 +402,13 @@ class Waku:
             return None
         return name
 
+    def warm_memory(self) -> float | None:
+        """One Waku Memory search that reads no memory, so the first turn's
+        search before the loop (spec 039 G1) finds the server's search path
+        ready. A hosted container runs it as soon as it starts. Returns the
+        seconds it took, or None without Waku Memory or when it failed."""
+        return fetch_first.warm(self.brain_search)
+
     def _recalled(self, result: LoopResult) -> str:
         """Everything this turn read from memory or saved to it, as text: what
         was read before the loop, what the model's own Waku Memory searches,
@@ -460,7 +467,8 @@ class Waku:
         if self.brain_search is not None and self.memory.gate_query and not research:
             notify("tool_start", {"tool": brain.TOOL, "call_id": fetch_first.CALL_ID})
             fetched = fetch_first.fetch(self.brain_search, self.memory.gate_query)
-            for call in fetched.calls:
+            # a search that did not finish still closes its tool_start
+            for call in fetched.calls or [e for e in (fetched.skipped,) if e]:
                 notify("tool", call)
             search_tool = self._search_tool_for_calls()
             if fetched.calls and search_tool:

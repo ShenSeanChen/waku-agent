@@ -306,7 +306,8 @@ def test_a_failed_search_never_fails_the_turn(tmp_path, monkeypatch):
     assert result.reply == "Emily runs design at Waku.One."
     assert fetch_first.HEADING not in _loop_system(client)
     assert not _has_search_result(_loop_messages(client))
-    assert not [ev for kind, ev in events if kind == "tool"]
+    # only the event that closes its tool_start (test_fetch_memory_cold_start.py)
+    assert all(ev.get("skipped") for kind, ev in events if kind == "tool")
 
 
 def test_a_slow_search_is_not_waited_for(monkeypatch):
