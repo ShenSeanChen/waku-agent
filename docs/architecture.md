@@ -461,8 +461,13 @@ whole report the model fetched itself to its digest before each later call
 (`reports.shrink_read`, passed to `run_loop` as `trim`). The same `trim`
 step then cuts every other tool result longer than 4,000 characters that the
 model has already read to its first 2,000 characters and a note
-(`waku/loop/trim.py`); the newest results are always sent whole, and the trace
-keeps every output whole. Each search is shown as
+(`waku/loop/trim.py`); the newest results are sent whole up to one budget,
+and the trace keeps every output whole. That budget (spec 039) is 24,000
+characters, about 8,000 tokens: a longer result reaches the model, the first
+time it reads it, as its opening and a note that says it was trimmed, how long
+it was, and how to ask for less. A `memory_recall` is told to search or get
+instead, because recall takes no limit (2026-12-04: one recall answered
+188,140 tokens). Each search is shown as
 a `waku_memory_memory_search` tool call (waku.one reads its `entries` as
 Used), the `done` payload and the turn's meta carry them as `used`, and the
 dashboard's chat lists them under "Used from memory": a report as its title
