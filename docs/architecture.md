@@ -493,10 +493,17 @@ tool, still gets the hits in the system prompt under "What Waku Memory holds
 for this message", after the cache breakpoint. The call is never saved to
 history or the chat log. The search is shown and counted as Used the same way
 as research's, and the model keeps its memory tools for a second search. A
-search that fails, or takes over 3 seconds, is skipped. The search waits for
+search that fails, or takes over 5 seconds, is skipped, and its `tool_start`
+still gets a closing `tool` event marked `skipped`. The search waits for
 the gate rather than running beside it: Waku Memory counts every memory a
 search returns as read, so a search started for a message that needed no
 memory would count reads nobody made.
+
+The first search after Waku Memory has been idle for a few minutes is slow
+(3.1 to 4.6 s on 2026-12-04, against 0.4 to 0.8 s right after), so a hosted
+container builds its agent as it starts and runs one warm-up search whose
+`since` is in the year 2999: it goes down the server's search path and can
+return no memory, so it counts no read.
 
 Consolidation never keeps the assistant's own operating state: a treg balance,
 credits, billing, a 402 or 429, a rate limit, a tool error or a token count
