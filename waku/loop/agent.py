@@ -47,6 +47,9 @@ LIMIT_REPLY = "(I hit my iteration limit before finishing — try breaking the r
 # Its message is a sentence written for that person, with the link to pay.
 CREDITS_USED_UP = "credits_used_up"
 
+# What a person reads when the provider cannot be reached at all (issue #363).
+CONNECTION_NOTICE = "error: model connection failed; check network or proxy settings and retry"
+
 
 def credits_notice(exc: BaseException) -> str | None:
     """The sentence to show when the provider refused the call because the
@@ -81,6 +84,27 @@ def error_text(exc: BaseException) -> str:
     if message and getattr(exc, "status_code", 0):
         return str(message)
     return f"{type(exc).__name__}: {exc}"
+
+
+def connection_notice(exc: BaseException) -> str | None:
+    """The sentence to show when the provider could not be reached at all —
+    DNS, TLS, a dead proxy — or None for any other failure.
+
+    Both SDK families call their transport error APIConnectionError, and
+    their timeout is a subclass of it, so one check covers every provider.
+    The detail in parentheses is the same {type}: {message} the dashboard's
+    failure_event shows for the same exception: enough to recognise the
+    failure in a bug report, without the HTTP client's traceback.
+
+    Sits beside credits_notice because a failed call reaches the terminal
+    through the same boundary, and two copies of "what the human reads"
+    would drift the way the dashboard's two chat implementations once did.
+    """
+    import openai  # lazy, the same way models.py imports it
+
+    if isinstance(exc, (openai.APIConnectionError, anthropic.APIConnectionError)):
+        return f"{CONNECTION_NOTICE} ({error_text(exc)})"
+    return None
 
 
 # Spec 039 B3: Anthropic's five-minute prompt-cache breakpoint.
