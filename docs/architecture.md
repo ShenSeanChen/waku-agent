@@ -477,6 +477,21 @@ block). The searches are not
 folded into the chat log. A failed search is logged and skipped; the turn
 goes on without it.
 
+### A memory question reads Waku Memory first
+
+When the retrieval gate says a message needs memory and Waku Memory is
+connected, any turn that is not research runs one `memory.search` with the
+gate's query before the model's first call (spec 039 G1,
+`waku/memory/fetch_first.py`). The hits go into the system prompt under
+"What Waku Memory holds for this message", after the cache breakpoint, and
+the model answers in one loop call instead of spending its first call on
+asking for the search. The search is shown and counted as Used the same way
+as research's, and the model keeps its memory tools for a second search. A
+search that fails, or takes over 3 seconds, is skipped. The search waits for
+the gate rather than running beside it: Waku Memory counts every memory a
+search returns as read, so a search started for a message that needed no
+memory would count reads nobody made.
+
 Consolidation never keeps the assistant's own operating state: a treg balance,
 credits, billing, a 402 or 429, a rate limit, a tool error or a token count
 is stale within the hour and says nothing about the person (2026-10-05:
@@ -590,8 +605,8 @@ shows those instead. A proxy that does not know the turn leaves the estimate.
 - `waku/memory/` — semantic (FTS5), episodic and procedural (SKILL.md) memory,
   plus `retrieval_gate.py` (hero 1: does this turn need memory?) and
   `consolidation.py` (every N exchanges), `reports.py` (a research report
-  goes to Waku Memory whole) and `brain.py` (a research turn reads Waku Memory
-  first).
+  goes to Waku Memory whole), `brain.py` (a research turn reads Waku Memory
+  first) and `fetch_first.py` (so does a memory question, once the gate says so).
 - `waku/ops/` — tracing (JSONL + OTel), the dashboard (localhost:7777),
   `release_gate.py`, and `compare_history.py` (the Compare arena's own JSONL
   scoreboard, never `state.db`).
