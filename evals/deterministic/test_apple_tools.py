@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import inspect
 import sys
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -175,13 +176,11 @@ def test_calendar_refuses_rather_than_enumerating_everything(monkeypatch):
 
 
 def test_applescript_dates_parse_into_real_datetimes():
-    """Calendar.app renders 'Thursday, July 30, 2026 at 1:00:00 PM'. The Python
-    side filters on these, so a parse failure silently empties the calendar."""
-    got = apple._parse_applescript_date("Thursday, July 30, 2026 at 1:00:00 PM")
+    """The calendar script returns ISO dates. The Python side filters on these,
+    so a parse failure silently empties the calendar."""
+    got = apple._parse_applescript_date("2026-07-30T13:00:00")
     assert got is not None
     assert (got.year, got.month, got.day, got.hour) == (2026, 7, 30, 13)
-    # a narrow no-break space before AM/PM is what macOS actually emits
-    assert apple._parse_applescript_date("Friday, August 1, 2026 at 9:30:00 AM") is not None
     assert apple._parse_applescript_date("not a date") is None, "must return None, never raise"
 
 
@@ -238,3 +237,29 @@ def test_read_apple_mail_uses_bounded_osa_and_formats_failure(monkeypatch):
     out = apple.read_apple_mail(hours=12, limit=5)
     assert out.startswith("Mail unavailable:")
     assert "timeout" in out
+
+
+def test_calendar_reads_dates_the_same_in_every_region(monkeypatch):
+    """`as string` writes a date in the Mac's region format, which no parser
+    can cover: '9. December 2026' on an English Mac set to Germany, '2026年12月9日'
+    on a Japanese one. On 2026-11-30 only the US format was parsed, so a Mac in
+    any other region dropped every event and answered "No events in that
+    window". The script must ask AppleScript for ISO dates instead."""
+    soon = (datetime.now() + timedelta(days=1)).replace(hour=13, minute=0, second=0, microsecond=0)
+    later = soon + timedelta(days=400)
+    scripts = []
+
+    def fake_osa(script, timeout=0, app=None):
+        scripts.append(script)
+        return True, (f"Work\tDentist\t{soon:%Y-%m-%dT%H:%M:%S}\n"
+                      f"Work\tFar away\t{later:%Y-%m-%dT%H:%M:%S}\n"
+                      "Work\tBroken row\tWednesday, 9. December 2026 at 1:00:00 PM\n")
+
+    monkeypatch.setattr(apple, "_osa", fake_osa)
+    monkeypatch.setenv("WAKU_APPLE_CALENDARS", "Work")
+    apple._cache.clear()
+    out = apple.read_apple_calendar(7)
+    apple._cache.clear()
+
+    assert "«class isot»" in scripts[0], "the start date must come back as ISO, not `as string`"
+    assert out == f"Work | Dentist | {soon:%Y-%m-%d %H:%M}", out
