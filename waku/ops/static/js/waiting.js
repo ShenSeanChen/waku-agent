@@ -15,11 +15,11 @@ function waitingWhen(stamp){
 
 function waitingRows(label, items, lead){
   if (!items.length) return "";
-  return `<div class="meta" style="margin:var(--space-2) 0 calc(var(--spacing) * 0.5)">${label}</div>` +
+  return `<div class="meta" style="margin:var(--space-2) 0 calc(var(--spacing) * 0.5)">${esc(tr(label))}</div>` +
     items.map(i => uiRow(uiBadge(esc(i.id), "value"),
       esc(i.what),
       `${lead(i)} ${uiButton("Cancel", {level: "tertiary", size: "sm", danger: true,
-        onclick: `cancelWaiting('${esc(i.id)}')`, title: "Cancel " + i.id})}`)).join("");
+        onclick: `cancelWaiting('${esc(i.id)}')`, title: tr("Cancel {id}", {id: i.id})})}`)).join("");
 }
 
 function waitingCard(d){
@@ -29,15 +29,15 @@ function waitingCard(d){
     return note ? uiCard(note, {title: "Waiting"}) : "";
   return uiCard(note +
     waitingRows("Timers that have not fired", w.timers,
-      i => i.repeat ? `${esc(i.repeat)}, next ${waitingWhen(i.when)}` : `due ${waitingWhen(i.when)}`) +
-    waitingRows("Calls that wait for your yes", w.calls, i => `asked ${waitingWhen(i.when)}`) +
+      i => i.repeat ? tr("{repeat}, next {when}", {repeat: esc(tr(i.repeat)), when: waitingWhen(i.when)}) : tr("due {when}", {when: waitingWhen(i.when)})) +
+    waitingRows("Calls that wait for your yes", w.calls, i => tr("asked {when}", {when: waitingWhen(i.when)})) +
     waitingRows("Messages that are queued or could not be sent", w.messages,
-      i => `${esc(i.status)}, to ${esc(i.where)}`),
+      i => tr("{status}, to {where}", {status: esc(tr(i.status)), where: esc(i.where)})),
     {title: "Waiting"});
 }
 
 async function cancelWaiting(id){
   const r = await postJSON("/api/waiting/cancel", {id});
-  waitingNote = r.error ? ("Not cancelled: " + r.error) : ("Cancelled " + id + ".");
+  waitingNote = r.error ? tr("Not cancelled: {err}", {err: r.error}) : tr("Cancelled {id}.", {id});
   await refresh();
 }
