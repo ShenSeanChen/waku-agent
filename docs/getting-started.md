@@ -53,6 +53,25 @@ copy the key's line into `~/.waku/.env`.
 
 **Check:** run `waku` and say hi. It answers in the terminal.
 
+### Use an existing OpenAI-compatible proxy
+
+Set the following values in the checkout's `.env` to use a proxy such as
+CLIProxyAPI. Use the proxy's client key and a model ID from its `/v1/models`
+endpoint. The model must support tool calls.
+
+```dotenv
+WAKU_PROVIDER=openai
+WAKU_BASE_URL=http://127.0.0.1:8317/v1
+OPENAI_API_KEY=your-proxy-client-key
+WAKU_MODEL=gpt-5.6-luna
+WAKU_SMALL_MODEL=gpt-5.6-luna
+```
+
+This example requires the proxy to offer `gpt-5.6-luna`. Waku sends chat
+requests and model-list requests to the configured proxy. The proxy forwards
+inference to its configured provider; this setup does not install a local model.
+Restart Waku after editing `.env`. The proxy needs no configuration change or restart.
+
 ### Run it on a model on your own computer
 
 Waku needs no key for a model server on your machine. Install
@@ -72,6 +91,37 @@ the same way: set `WAKU_LOCAL_BASE_URL` to the server's address, for example
 `http://localhost:1234/v1` for LM Studio. The model must support tool calls,
 because every Waku turn offers tools; `llama3` does not, and the server
 refuses the turn.
+
+### Explore a small local model
+
+To explore the **LLM** page on a CPU-only computer, a smaller model is enough:
+
+```bash
+ollama pull qwen3:1.7b
+```
+
+The LLM explorer reads models from `~/.ollama/models` and connects to Ollama
+at `127.0.0.1:11434`. Run Ollama as the same user as Waku, with models in
+that folder. The explorer works independently of `WAKU_PROVIDER`, so chat
+can keep using a proxy while the explorer runs a local model. Linux hardware
+reporting reads the CPU name and total RAM from `/proc`.
+
+If Ollama is not already running, start it from the checkout in one terminal:
+
+```bash
+./scripts/run-local-ollama.sh
+```
+
+The script uses `ollama` from your PATH, or `../runtime/bin/ollama` for a
+folder-local installation beside the checkout. Set `OLLAMA_BIN` to use another
+executable path. It binds to loopback, disables Ollama cloud features, and
+uses one parallel request with a 4096-token context. It installs no system service.
+
+In another terminal, run `make dashboard` and open
+<http://localhost:7777/#model>. Select `qwen3:1.7b` and use **Run** or
+**Open weights**. The explorer's button for opening macOS Terminal is unavailable
+on Linux; use the browser's **Run** button instead. Press Ctrl+C in each terminal
+to stop Waku and Ollama. The model files and Waku's saved memory remain on disk.
 
 ### Run it on open models in the cloud
 
