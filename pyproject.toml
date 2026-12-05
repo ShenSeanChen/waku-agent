@@ -69,6 +69,11 @@ gcal = [
     # application-default login`, which is a developer ritual, not a sign-in.
     "google-auth-oauthlib>=1.0",
 ]
+# Optional tool: read local PDF files (issue #471). pypdf[crypto] so
+# password-protected PDFs are detected, not opened.
+pdf = [
+    "pypdf[crypto]>=7.2",
+]
 # Optional source for `waku serve`: Slack mentions over Socket Mode, which
 # needs no public address. The built-in Socket Mode client is stdlib only.
 slack = [
@@ -143,6 +148,9 @@ hosted = [
 ]
 dev = [
     "pytest>=8.0",
+    # CI runs a real PDF extraction (issue #471), so the dev extra carries
+    # the same pypdf the [pdf] extra does.
+    "pypdf[crypto]>=7.2",
     # Pinned EXACTLY: an unpinned linter means every ruff release can turn CI
     # red with zero code changes (happened 2026-07-24 — 0.16.0 shipped new
     # rules and 106 violations appeared overnight). Bump deliberately.

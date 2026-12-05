@@ -122,6 +122,12 @@ MESSAGES = {
         "post the morning digest of open pull requests",
         "which pull requests have failing CI checks",
     ],
+    "pdf-reader": [
+        "summarize this PDF for me",
+        "read this report.pdf and pull out the key points",
+        "answer questions about this PDF",
+        "what do pages 2 and 3 of this PDF say",
+    ],
 }
 
 

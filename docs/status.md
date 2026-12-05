@@ -15,9 +15,9 @@ The four pillars run: the loop, memory (semantic + episodic + procedural with
 a retrieval gate), tools, and both eval tiers. `waku`, `waku dashboard`,
 `waku voice`, `waku telegram`, `waku discord`, `waku brief` and
 `waku connect google` all start. Plugins install from a marketplace, and
-their `mcp_tool` hooks run at SessionStart, UserPromptSubmit, PreToolUse and
-Stop (spec 021). `command` hooks, which run a program on this machine, are
-not built.
+their `mcp_tool` hooks run at SessionStart, UserPromptSubmit, PreToolUse and Stop (spec 021).
+`command` hooks, which run a program on this machine, are not built. `read_pdf` reads a local
+PDF a few pages at a time behind `WAKU_PDF_TOOLS=1` and the `[pdf]` extra.
 
 `waku serve` starts (spec 023). It stores each Telegram
 message, Slack @mention and GitHub issue or mention as a row in `state.db`,
@@ -42,7 +42,7 @@ workspace or repository.
 
 A connector whose sign-in has lapsed is left out of a turn instead of blocking it, and the reply names it once a day with a Sign in button (spec 038). A person connects an MCP server of their own in one step (spec 025): `waku mcp add`, a card on the Connections page, or "connect Linear" in chat under `waku serve`, which asks the owner first. The starter list holds Linear, Notion and GitHub, and `waku connections` checks the Slack tokens and names a missing scope. The sign-in to a vendor's server, the three starter servers and a Slack app made from the manifest have run against a stub sign-in and a fake Slack only, never against the live services.
 
-**4,739 deterministic evals pass offline**, with no API key; 60 more are live
+**5,418 deterministic evals pass offline**, with no API key; 60 more are live
 evals that skip without one. CI runs the offline tier on every PR along with
 ruff, the skills validator, and a check that `.env.example` still matches the
 integrations registry.

@@ -357,6 +357,24 @@ The target defaults to the signed-in user's `primary` calendar; set
 local database. Google failures never roll back the local event, and attendee
 notifications are suppressed (`sendUpdates=none`).
 
+## Read a local PDF
+
+Install the opt-in extra, turn the tool on, and hand Waku a file:
+
+```bash
+pip install -e '.[pdf]'
+WAKU_PDF_TOOLS=1 waku
+```
+
+`read_pdf` reads a few pages at a time — at most 20 pages and about 12,000
+characters per call — and names the next pages to ask for, so a long document
+never silently overruns a small model's context. It is read-only, makes no
+network calls, and treats the text as content to read, never as instructions.
+A file that is missing, not a PDF, or password-protected gets one plain
+sentence saying so, as does a page with no text (probably a scanned image;
+OCR is out of scope). Paths accept `~`, uppercase `.PDF`, and the quotes
+Windows Explorer's "Copy as path" adds.
+
 ## Share one memory with your other agents (Waku Memory)
 
 Waku's own memory is local. Each fact is also written to `~/.waku/memory/`,
