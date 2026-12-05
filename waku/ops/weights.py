@@ -31,6 +31,7 @@ import http.client
 import json
 import math
 import mmap
+import platform
 import re
 import shlex
 import struct
@@ -550,9 +551,26 @@ def machine() -> dict:
     """Chip name and total memory, asked of the operating system once."""
     global _machine
     if _machine is None:
-        mem = _sysctl("hw.memsize")
-        _machine = {"chip": _sysctl("machdep.cpu.brand_string"),
-                    "memory_bytes": int(mem) if mem and mem.isdigit() else None}
+        if platform.system() == "Linux":
+            _machine = {"chip": None, "memory_bytes": None}
+            try:
+                cpu = Path("/proc/cpuinfo").read_text()
+                match = re.search(r"^(?:model name|Hardware)\s*:\s*(.+)$", cpu, re.MULTILINE)
+                if match:
+                    _machine["chip"] = match.group(1).strip()
+            except OSError:
+                pass  # Restricted procfs: leave this field unknown.
+            try:
+                mem = Path("/proc/meminfo").read_text()
+                match = re.search(r"^MemTotal:\s+(\d+)\s+kB$", mem, re.MULTILINE)
+                if match:
+                    _machine["memory_bytes"] = int(match.group(1)) * 1024
+            except OSError:
+                pass  # Restricted procfs: leave this field unknown.
+        else:
+            mem = _sysctl("hw.memsize")
+            _machine = {"chip": _sysctl("machdep.cpu.brand_string"),
+                        "memory_bytes": int(mem) if mem and mem.isdigit() else None}
     out = dict(_machine)
     try:
         _st, v = ollama_json("GET", "/api/version", timeout=3)

@@ -27,6 +27,40 @@ from waku.ops import weights
 ALIGN = 32
 
 
+@pytest.mark.parametrize("readable", [True, False])
+def test_machine_reads_linux_cpu_and_memory(monkeypatch, readable):
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+    monkeypatch.setattr(weights, "_machine", None)
+    monkeypatch.setattr(weights, "_sysctl", lambda key: None)
+    monkeypatch.setattr(weights, "ollama_json", lambda *a, **kw: (200, {"version": "test"}))
+    files = {
+        "/proc/cpuinfo": "processor : 0\nmodel name : Test CPU\nprocessor : 1\n",
+        "/proc/meminfo": "MemTotal:       32768000 kB\nMemFree: 1000 kB\n",
+    }
+
+    def read_text(path, *args, **kwargs):
+        if not readable:
+            raise FileNotFoundError(str(path))
+        return files[str(path)]
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    result = weights.machine()
+    assert result["chip"] == ("Test CPU" if readable else None)
+    assert result["memory_bytes"] == (33554432000 if readable else None)
+    assert result["ollama_version"] == "test"
+
+
+def test_machine_keeps_macos_hardware_reporting(monkeypatch):
+    monkeypatch.setattr("platform.system", lambda: "Darwin")
+    monkeypatch.setattr(weights, "_machine", None)
+    values = {"hw.memsize": "17179869184", "machdep.cpu.brand_string": "Apple M1"}
+    monkeypatch.setattr(weights, "_sysctl", values.get)
+    monkeypatch.setattr(weights, "ollama_json", lambda *a, **kw: (200, {"version": "test"}))
+    assert weights.machine() == {
+        "chip": "Apple M1", "memory_bytes": 17179869184, "ollama_version": "test",
+    }
+
+
 def _s(text: str) -> bytes:
     raw = text.encode()
     return struct.pack("<Q", len(raw)) + raw
