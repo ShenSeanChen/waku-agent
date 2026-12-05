@@ -89,7 +89,8 @@ def list_models(provider: str | None = None, *, use_cache: bool = True) -> dict:
         "small_model": small_model,
         "endpoint": base or name,
     }
-    # Where can this provider's models be listed? An explicit catalog_url wins
+    # A custom OpenAI-compatible endpoint owns its catalog and credentials.
+    # Otherwise an explicit catalog_url wins
     # (kimi chats on the anthropic wire but lists on its OpenAI-compatible API;
     # anthropic itself has GET /v1/models); otherwise openai-wire endpoints get
     # {base_url}/models; a catalog_from_base_url row (the hosted free tier)
@@ -97,7 +98,10 @@ def list_models(provider: str | None = None, *, use_cache: bool = True) -> dict:
     # behind it speaks the OpenAI-style listing endpoint; otherwise fall back
     # to the two known defaults.
     catalog_url = prov.catalog_for(base) if prov is not None else None
-    if catalog_url:
+    if (prov is not None and prov.kind == "openai" and not prov.scoped_credentials
+            and name == s.provider and s.base_url):
+        url = base.rstrip("/") + "/models"
+    elif catalog_url:
         url = catalog_url
     elif prov is not None and prov.kind == "openai" and base:
         url = base.rstrip("/") + "/models"

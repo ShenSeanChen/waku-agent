@@ -189,6 +189,36 @@ def test_openai_wire_catalog_gets_no_anthropic_headers(monkeypatch):
     catalog._models_cache.clear()
 
 
+@pytest.mark.parametrize(("requested_provider", "expected_url"), [
+    (None, "http://127.0.0.1:8317/v1/models"),
+    ("openai", "http://127.0.0.1:8317/v1/models"),
+    ("anthropic", "https://api.anthropic.com/v1/models"),
+])
+def test_custom_openai_catalog_stays_on_selected_endpoint(
+    monkeypatch, requested_provider, expected_url
+):
+    import io
+    import json
+    import urllib.request
+
+    from waku.ops import catalog
+
+    captured = []
+
+    def fake_urlopen(req, timeout=10):
+        captured.append(req.full_url)
+        return io.BytesIO(json.dumps({"data": [{"id": "proxy-model"}]}).encode())
+
+    monkeypatch.setenv("WAKU_PROVIDER", "openai")
+    monkeypatch.setenv("WAKU_BASE_URL", "http://127.0.0.1:8317/v1/")
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    result = catalog.list_models(requested_provider, use_cache=False)
+
+    assert captured == [expected_url]
+    assert result["listed"] is True
+    assert [m["id"] for m in result["models"]] == ["proxy-model"]
+
+
 def test_price_for_layers_model_over_provider():
     """Receipts correctness: a kimi-k3 run must be priced at K3's $3/$15, not
     the kimi provider's K2.7 rate — and unknown models still fall back to the
