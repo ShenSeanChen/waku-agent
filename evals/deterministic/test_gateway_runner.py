@@ -103,9 +103,7 @@ def test_runner_serializes_concurrent_turns():
 def test_real_waku_persists_two_telegram_turns_from_worker(tmp_path):
     home = tmp_path / "home"
     client = ScriptedClient([
-        response([text_block('{"retrieve": false, "query": "", "reason": "test"}')]),
         response([text_block("hello one")]),
-        response([text_block('{"retrieve": false, "query": "", "reason": "test"}')]),
         response([text_block("hello two")]),
     ])
     runner = GatewayAgentRunner(

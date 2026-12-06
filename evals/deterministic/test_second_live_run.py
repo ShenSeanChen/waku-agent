@@ -29,7 +29,6 @@ TUESDAY = datetime(2026, 11, 17, 17, 43, 0, tzinfo=UTC)
 OWNER = ("telegram", {"chat_id": 42})
 SESSION = "telegram:42"
 COMMENT = {"to": "github:acme/app#12", "body": "whatsssupp"}
-GATE = '{"retrieve": false, "query": "", "reason": "test"}'
 # What the model wrote in the live run in place of a call: a line in the
 # form of the note that history keeps after a real call.
 IMITATED = ("Time to stretch!\n\nI've queued \"whatsssupp\" as a comment on acme/app#12.\n"
@@ -114,7 +113,6 @@ def test_a_timer_and_a_message_in_one_batch_park_the_call(home, conn):
     _message(conn, "Comment “whatsssupp” in our GitHub issue")
 
     rows, sent = _step(home, conn, [
-        response([text_block(GATE)]),
         response([tool_block("send_message", COMMENT)], stop_reason="tool_use"),
         response([text_block("SILENT")])])
 
@@ -126,7 +124,6 @@ def test_a_run_a_timer_started_alone_parks_its_call(home, conn):
     _timer(conn, note="Comment whatsssupp on acme/app#12.")
 
     rows, sent = _step(home, conn, [
-        response([text_block(GATE)]),
         response([tool_block("send_message", COMMENT)], stop_reason="tool_use"),
         response([text_block("SILENT")])])
 
@@ -140,7 +137,6 @@ def test_a_reply_that_writes_the_note_of_a_call_it_never_made_makes_the_call(hom
     _message(conn, "Comment “whatsssupp” in our GitHub issue")
 
     rows, sent = _step(home, conn, [
-        response([text_block(GATE)]),
         response([text_block(IMITATED)]),
         response([tool_block("send_message", COMMENT)], stop_reason="tool_use"),
         response([text_block("SILENT")])])
@@ -188,7 +184,6 @@ def test_a_turn_hands_back_its_reply_without_a_note_the_model_wrote(home):
     """The note names the call the turn made, so the model is not asked again.
     The reply loses the note, and history keeps the one Waku writes."""
     client = ScriptedClient([
-        response([text_block(GATE)]),
         response([tool_block("list_events", {"day": "today"})], stop_reason="tool_use"),
         response([text_block("Nothing today.\n[tools used: list_events({'day': 'today'}) "
                              "-> A plugin hook stopped this call before it ran: no.]")])])

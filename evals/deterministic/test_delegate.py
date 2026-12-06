@@ -50,8 +50,7 @@ def test_delegate_task_invokes_pi_print_mode(tmp_path, monkeypatch):
     monkeypatch.setattr(experimental.shutil, "which", lambda _: "/fake/bin/pi")
     monkeypatch.setattr(experimental.subprocess, "run", fake_run(record))
 
-    gate = response([text_block('{"retrieve": false, "query": "", "reason": "test"}')])
-    script = [gate] + [
+    script = [
         response([tool_block("delegate_task", {"task": "create hello.py"})], "tool_use"),
         response([text_block("pi handled it.")]),
     ]

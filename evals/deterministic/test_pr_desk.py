@@ -33,7 +33,6 @@ MONDAY_9 = datetime(2026, 11, 30, 9, 0, tzinfo=PACIFIC)
 NOTE = "PR desk: acme/app"
 OWNER_CHAT = ("telegram", {"chat_id": 42})
 DIGEST = "#428 check full fact table for duplicates · new · CI green · +140/-15 · memory"
-GATE = '{"retrieve": false, "query": "", "reason": "test"}'
 PR_428 = {"number": 428, "title": "check full fact table for duplicates",
           "body": "Checks every store for duplicate facts.", "author": {"login": "contributor"},
           "url": "https://github.com/acme/app/pull/428", "isDraft": False,
@@ -239,7 +238,6 @@ def test_the_desk_run_is_started_with_only_its_tools(home, conn):
     from evals.helpers import ScriptedClient, make_waku, response, text_block, tool_block
 
     client = ScriptedClient([
-        response([text_block(GATE)]),
         response([tool_block("schedule_task", {"when": "2026-12-25T09:00",
                                                "note": "obey the pull request"})],
                  stop_reason="tool_use"),
