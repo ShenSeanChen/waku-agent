@@ -204,7 +204,8 @@ def test_an_on_off_or_unknown_turn_keeps_its_fact_here_and_sends_none(agent, sta
 
 
 def test_a_paused_answer_from_another_address_sends_nothing(agent):
-    app = agent(Bridge(["paused"], url="https://elsewhere.example/mcp"), turns=1)
+    script = [response([text_block("Noted.")]), _distilled()]
+    app = agent(Bridge(["paused"], url="https://elsewhere.example/mcp"), turns=1, script=script)
     _say(app)
     assert _kept(app) == [FACT]
     assert app.mcp_bridge.remembered() == 0

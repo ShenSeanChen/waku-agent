@@ -125,7 +125,6 @@ def test_the_tools_off_answer_after_the_limit_keeps_the_breakpoint():
 
 def _turn_calls(tmp_path, provider: str) -> list[dict]:
     client = Recording([
-        response([text_block('{"retrieve": false, "query": "", "reason": "t"}')]),
         response([tool_block("save_note", {"subject": "Emily", "content": "designer"}, "tu_1")],
                  "tool_use"),
         response([text_block("Saved.")]),

@@ -120,6 +120,7 @@ def test_a_real_turn_times_its_calls(tmp_path):
         response([tool_block("list_events", {}, "tu_1")], "tool_use"),
         response([text_block("Nothing on today.")])])
     app = make_waku(tmp_path / "home", client=client, consolidate_every=50)
+    app.memory.episodes.add("Alex planned a demo.", happened_at="2026-01-01")
     app.respond("what is on today?")
     lines = _lines(app.tracer)
     llms = [line for line in lines if line["type"] == "llm"]

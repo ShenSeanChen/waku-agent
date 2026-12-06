@@ -33,12 +33,11 @@ DATASET = [
 
 
 def test_create_event_writes_db_and_ics(tmp_path):
-    gate = response([text_block('{"retrieve": false, "query": "", "reason": "test"}')])
     turn = [
         response([tool_block("create_event", {"title": "Coffee with Alex", "start": "2026-07-14T09:00"})], "tool_use"),
         response([text_block("Booked!")]),
     ]
-    app = make_waku(tmp_path / "home", client=ScriptedClient([gate] + turn))
+    app = make_waku(tmp_path / "home", client=ScriptedClient(turn))
     result = app.respond("coffee with alex tuesday 9am")
 
     assert [c["tool"] for c in result.tool_calls] == ["create_event"]
@@ -51,9 +50,8 @@ def test_create_event_writes_db_and_ics(tmp_path):
 def test_create_event_is_idempotent(tmp_path):
     """Regression: first live test triple-booked a meeting — the model re-ran
     create_event on follow-up turns. Same title+start must never duplicate."""
-    gate = response([text_block('{"retrieve": false, "query": "", "reason": "test"}')])
     args = {"title": "Swim with Sergey", "start": "2026-07-11T17:00"}
-    script = [gate] + [
+    script = [
         response([tool_block("create_event", args, "tu_1"),
                   tool_block("create_event", {**args, "start": "2026-07-11T17:00:00"}, "tu_2")], "tool_use"),
         response([text_block("Booked once.")]),
@@ -71,8 +69,7 @@ def test_create_event_is_idempotent(tmp_path):
 def test_history_records_tool_use(tmp_path):
     """Regression companion: the next turn's working memory must show the
     [tools used: ...] line so the model knows it already acted."""
-    gate = response([text_block('{"retrieve": false, "query": "", "reason": "test"}')])
-    script = [gate] + [
+    script = [
         response([tool_block("create_event", {"title": "X", "start": "2026-07-14T09:00"})], "tool_use"),
         response([text_block("Done.")]),
     ]
@@ -83,7 +80,6 @@ def test_history_records_tool_use(tmp_path):
 
 def test_no_tool_turn_ends_loop_in_one_iteration(tmp_path):
     script = [
-        response([text_block('{"retrieve": false, "query": "", "reason": "test"}')]),
         response([text_block("Paris.")]),
     ]
     app = make_waku(tmp_path / "home", client=ScriptedClient(script))
@@ -92,12 +88,11 @@ def test_no_tool_turn_ends_loop_in_one_iteration(tmp_path):
 
 
 def test_iteration_guardrail_stops_runaway_loop(tmp_path):
-    gate = response([text_block('{"retrieve": false, "query": "", "reason": "test"}')])
     runaway = [
         response([tool_block("save_note", {"subject": "x", "content": "y"}, f"tu_{i}")], "tool_use")
         for i in range(99)
     ]
-    app = make_waku(tmp_path / "home", client=ScriptedClient([gate] + runaway), max_iterations=3)
+    app = make_waku(tmp_path / "home", client=ScriptedClient(runaway), max_iterations=3)
     result = app.respond("loop forever")
     assert result.iterations == 3 and "iteration limit" in result.reply
 

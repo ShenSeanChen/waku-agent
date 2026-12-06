@@ -59,8 +59,7 @@ def test_the_trace_keeps_the_finished_tool_and_not_the_start(tmp_path):
     event, with the same call id and its duration."""
     from evals.helpers import make_waku
 
-    script = [response([text_block('{"retrieve": false, "query": "", "reason": "t"}')]),
-              response([tool_block("save_note", {"subject": "a", "content": "b"}, "tu_3")],
+    script = [response([tool_block("save_note", {"subject": "a", "content": "b"}, "tu_3")],
                        "tool_use"),
               response([text_block("saved")])]
     app = make_waku(tmp_path / "home", client=ScriptedClient(script))
