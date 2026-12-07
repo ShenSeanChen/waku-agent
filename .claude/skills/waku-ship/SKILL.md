@@ -1,7 +1,10 @@
 ---
-name: ship
+name: waku-ship
 description: Commit and push the current work properly — lint, run the release gate, write a detailed commit message, push to GitHub. Use whenever work reaches a milestone or the user says ship it, commit, or push.
 ---
+
+Type `/waku-ship` to run this skill. Claude Code has a built-in `/ship`, and
+the built-in one hides any project skill named `ship`.
 
 ## Procedure
 

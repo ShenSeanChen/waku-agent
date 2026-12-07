@@ -69,7 +69,7 @@ closed, because reviews are where these tasks turn up.
   works (tests pass, or it is verified live), commit it and get it onto GitHub
   before moving on. Never end a turn or a session with working changes left
   uncommitted: uncommitted work has been lost to branch switches before. Use
-  the `/ship` skill, and commit each milestone as its own logical commit.
+  the `/waku-ship` skill, and commit each milestone as its own logical commit.
 
 ## Releases: PyPI must never lag `main`
 
