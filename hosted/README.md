@@ -356,7 +356,10 @@ the container's own `/api/chat/stream`: Server-Sent Events, ending in a frame
 with `"kind": "done"`. The first frame is `{"kind": "thinking"}`, sent before
 the turn's first model call, and each tool call sends
 `{"kind": "tool_start", "tool": "<name>", "call_id": "<id>"}` before it runs
-and a `tool` frame with the same `call_id` after it (spec 039). A client
+and a `tool` frame with the same `call_id` after it (spec 039). The memory
+search the agent runs before the turn (`call_id` `fetch-first`) gets its
+`tool` frame even when it fails or runs out of time; that frame has
+`"skipped": true` and an output that starts with `Error`. A client
 ignores any kind it does not know. The turn counts against the same hourly quota as a turn
 typed into the dashboard. The container never sees the token. The route ignores
 cookies, so it does not check `Origin`; it still requires a JSON body.
@@ -388,6 +391,33 @@ Refusals are the gateway's own `{"error": "<sentence>"}`, as on `/v1/chat`.
 curl https://agent.waku.one/v1/conversations \
   -H "Authorization: Bearer <the person's Supabase access token>"
 ```
+
+### Start the container before the question
+
+A container stops after 15 idle minutes, and the first question after that
+waits for it to start (4.2 to 4.8 s on 2026-12-04). The phone's Chat screen
+and the waku.one dock call `POST /v1/warm` when chat opens, with the same
+bearer token and the same steps as `/v1/chat` (spec 039 D1):
+
+```bash
+curl https://agent.waku.one/v1/warm -X POST \
+  -H "Authorization: Bearer <the person's Supabase access token>" \
+  -H "Content-Type: application/json" -d '{}'
+# {"running": true}
+```
+
+It starts the container through `Launcher.prewarm`, inside the running cap,
+and runs no turn: nothing is forwarded and the turn quota is not charged. A
+container already running is left alone. `{"running": false}` means it was not
+started (the fleet is full with nothing to stop, or the start failed); the
+question still starts it. The answer waits for the start, so callers send it
+without waiting. Each client sends it at most once every five minutes.
+
+A container that starts, by this route or any other, builds its agent at once
+and runs one Waku Memory search that can return no memory, so the first
+question's memory search is not the slow first one after Waku Memory sat idle
+(3.1 to 4.6 s on 2026-12-04, against 0.4 to 0.8 s warm). A container already
+running is not warmed again.
 
 ### The agent's own chat, in a frame
 
@@ -1120,6 +1150,11 @@ which holds the platform key and nothing else does:
   when it matches `waku-(ios|android|web)/<version>` and drops it otherwise,
   and nothing uses it except that label (`hosted/core/client.py`). It never
   reaches Anthropic.
+- **Which chat message a charge belongs to.** One message makes several model
+  calls, and each is charged on its own with a fresh `turn_id`, the
+  idempotency key. The proxy also sends the container's `X-Waku-Turn` on each
+  charge, so Waku Memory's admin counts one message once. An id that is not
+  `[A-Za-z0-9_-]{1,64}` is dropped, and an older Waku Memory ignores the header.
 
 `config/proxy.env` holds all of it. `ledger.db` holds each person's spend.
 

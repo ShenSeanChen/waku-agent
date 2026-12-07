@@ -38,7 +38,7 @@ from pathlib import Path
 from aiohttp import web
 
 from hosted import log
-from hosted.core import policy, quota
+from hosted.core import idle, policy, quota
 from hosted.gateway import (
     answers,
     connect,
@@ -177,6 +177,11 @@ SIGN_IN_REFUSED = "That sign-in did not work. Ask for a new link."
 CHAT_API_PATH = "/v1/chat"
 CHAT_STREAM_PATH = "/api/chat/stream"
 CHAT_API_POST_ONLY = "Send the message as a POST."
+# Spec 039 D1: start the person's container when chat opens, before the
+# question, so the question does not wait for the start (4.2 to 4.8 s,
+# measured 2026-12-04). It runs no turn.
+WARM_API_PATH = "/v1/warm"
+WARM_API_POST_ONLY = "Ask for a warm-up with a POST."
 # Spec 007 D: chat history over the same front door. Three routes, one
 # container route: the dashboard's own /api/session, which already lists,
 # reads, starts and switches conversations for the chat dock. The two reads go
@@ -409,6 +414,8 @@ class Gateway:
             path = policy.split_path(request.raw_path)[0]
             if path == CHAT_API_PATH:
                 return await self._chat_api(request)
+            if path == WARM_API_PATH:
+                return await self._warm_api(request)
             if path == embed.EMBED_API_PATH:
                 return await self._embed_api(request)
             if path == setup_page.LINK_API_PATH:
@@ -757,6 +764,47 @@ class Gateway:
         if isinstance(tenant, web.Response):
             return tenant
         return await self._forward(request.clone(rel_url=CHAT_STREAM_PATH), tenant)
+
+    async def _warm_api(self, request: web.Request) -> web.Response:
+        """`POST /v1/warm`: start the person's container, run no turn (spec 039 D1).
+
+            -> {"running": true}   the container is up, or its start is under way
+            -> {"running": false}  not started: the fleet is at its cap with
+                                   nothing to stop, or the start failed
+
+        The phone and the waku.one dock call it when chat opens, so a container
+        stopped after 15 idle minutes is up again by the time the question is
+        sent. Bearer-checked exactly like /v1/chat, through the same two
+        helpers, so the tenant is found or created and a disabled one is
+        refused.
+
+        `Launcher.prewarm`, not `start`, for the reason the sign-in uses it:
+        the running cap lives in Fleet.admit, and a warm-up must not start a
+        container the VM has no memory for. Nothing is forwarded, so the turn
+        quota is not charged and the container sees no request. A start that
+        fails is an answer, not an error: the question will try again.
+
+        The answer waits for the start, up to the start timeout. The callers
+        do not wait for it; they send it and go on.
+        """
+        if request.method != "POST":
+            return answers.json_error(405, WARM_API_POST_ONLY)
+        if request.content_type != guards.JSON_CONTENT_TYPE:
+            return answers.json_error(guards.UNSUPPORTED_MEDIA, answers.NOT_JSON)
+        signed_in = await self._bearer(request)
+        if isinstance(signed_in, web.Response):
+            return signed_in
+        tenant = await self._bearer_tenant(*signed_in)
+        if isinstance(tenant, web.Response):
+            return tenant
+        try:
+            running = await self._launcher.prewarm(tenant)
+        except (NotActive, InMaintenance, StartFailed) as exc:
+            _LOG.info("warm-up of tenant=%s did not start it: %s", tenant.id, exc)
+            running = None
+        # prewarm answers None while another request's start is under way.
+        starting = self._launcher.fleet.running_status(tenant.id) == idle.STARTING
+        return answers.json_ok({"running": running is not None or starting})
 
     async def _embed_api(self, request: web.Request) -> web.Response:
         """`POST /v1/embed`: a one-time way into the person's own chat, for

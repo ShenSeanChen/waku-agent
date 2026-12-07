@@ -75,7 +75,7 @@ class Wallet(Protocol):
     async def balance(self, key: str) -> Balance | None: ...
     # A future that answers the credits the charge took, or None (turns.py).
     def charge(self, key: str, *, turn_id: str, model: str, usd: float,
-               client: str = "") -> asyncio.Future | None: ...
+               client: str = "", chat_turn: str = "") -> asyncio.Future | None: ...
 
 
 # What the person's Waku Memory balance says about a call (spec 004 D, spec 042).
@@ -166,14 +166,39 @@ class _StreamUsage:
     (cumulative). A stream is settled from these only once a message_delta with
     usage has arrived; a stream that ends before one is charged its whole
     reservation (spec 001, step 10).
+
+    It also notes when the stream's first byte and its text deltas arrived,
+    on the clock it is given (spec 039 H1). On 2026-12-04 every hosted
+    answer written after a tool call reached the phone in one burst at the
+    end of the call. `timing_line` says whether that burst was already in
+    what Anthropic sent this proxy.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Callable[[], float] = time.monotonic,
+                 started: float | None = None) -> None:
         self.usage: dict[str, int] = {}
         self.final = False
         self._pending = b""
+        self._clock = clock
+        self._started = clock() if started is None else started
+        self._first_byte: float | None = None
+        self._first_text: float | None = None
+        self._last_text: float | None = None
+        self.text_deltas = 0
+
+    def timing_line(self) -> str:
+        """Milliseconds from the call's start to its first byte, its first and
+        last text delta, and now (the stream's end), with the delta count."""
+        def ms(at: float | None) -> str:
+            return "none" if at is None else str(round((at - self._started) * 1000))
+        return (f"first_byte_ms={ms(self._first_byte)} first_text_ms={ms(self._first_text)} "
+                f"last_text_ms={ms(self._last_text)} text_deltas={self.text_deltas} "
+                f"end_ms={ms(self._clock())}")
 
     def feed(self, chunk: bytes) -> None:
+        at = self._clock()
+        if self._first_byte is None:
+            self._first_byte = at
         self._pending += chunk
         *lines, self._pending = self._pending.split(b"\n")
         for line in lines:
@@ -191,6 +216,12 @@ class _StreamUsage:
             elif event.get("type") == "message_delta" and isinstance(event.get("usage"), dict):
                 self.usage.update({k: v for k, v in event["usage"].items() if isinstance(v, int)})
                 self.final = True
+            elif (event.get("type") == "content_block_delta"
+                  and (event.get("delta") or {}).get("type") == "text_delta"):
+                self.text_deltas += 1
+                if self._first_text is None:
+                    self._first_text = at
+                self._last_text = at
 
 
 class MeteringProxy:
@@ -446,6 +477,7 @@ class MeteringProxy:
                        body: dict, worst: float, key: str,
                        turn: str = "") -> web.StreamResponse:
         model = body["model"]
+        started = self._monotonic()
         try:
             upstream = await self._upstream.messages(body, forward_headers(request.headers))
         except Exception as exc:
@@ -458,7 +490,7 @@ class MeteringProxy:
         # it, not the one the tenant asked for (spec 043).
         model = upstream.model or model
         streaming = upstream.status < 300 and "text/event-stream" in upstream.content_type
-        usage = _StreamUsage() if streaming else None
+        usage = _StreamUsage(self._monotonic, started) if streaming else None
         response = web.StreamResponse(status=upstream.status)
         response.content_type = upstream.content_type.split(";")[0]
         held = bytearray()
@@ -471,6 +503,9 @@ class MeteringProxy:
                     held.extend(chunk)
                 await response.write(chunk)
             await response.write_eof()
+            if usage is not None:
+                # One line per streamed call: when its text arrived from upstream.
+                _LOG.info("tenant=%s stream model=%s %s", tenant, model, usage.timing_line())
         finally:
             if callable(upstream.release):
                 upstream.release()
@@ -481,7 +516,7 @@ class MeteringProxy:
                 # Read here, never forwarded upstream; attribution only.
                 client = waku_client.client_name(request.headers.get(waku_client.HEADER))
                 charge = self._wallet.charge(key, turn_id=uuid.uuid4().hex, model=model,
-                                             usd=charged, client=client)
+                                             usd=charged, client=client, chat_turn=turn)
             self._turns.model_call(tenant, turn, charged, charge)
         return response
 

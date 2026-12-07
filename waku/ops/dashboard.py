@@ -2113,6 +2113,12 @@ def main() -> None:
             threading.Thread(target=_connectors.check_sign_ins,
                              args=(load_settings().home,), daemon=True,
                              name="sign-in-check").start()
+        else:
+            # Spec 039 G1: a hosted container builds its agent and warms
+            # Waku Memory's search as it starts, so the first turn's search
+            # before the loop is not the slow first one.
+            threading.Thread(target=browser_agent.warm_up, daemon=True,
+                             name="agent-warm-up").start()
         print(f"Waku dashboard → http://localhost:{port}  (Ctrl-C to stop)")
         try:
             server.serve_forever()
