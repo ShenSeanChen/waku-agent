@@ -9,7 +9,7 @@
 
 Meet **Waku** — a local-first personal assistant that shows the five pillars behind every
 serious agent: **Harness · Loop · Memory · Eval/LLM-Ops · Always-on**. No frameworks hiding the good parts.
-Built by [seanchen.io](https://seanchen.io).
+Built by [seanchen.io](https://seanchen.io/git).
 
 - **Local-first.** Your memory is one SQLite file. Open it. Read it. It's yours.
 - **Memory is the hero.** Semantic + episodic + procedural — with a gate that decides *whether*
