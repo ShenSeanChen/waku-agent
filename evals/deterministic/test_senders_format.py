@@ -152,6 +152,34 @@ def test_slack_bold_goes_out_as_mrkdwn():
     assert post.payloads == [{"channel": "C1", "text": "*Calendar*", "thread_ts": "1700.0001"}]
 
 
+def test_hosted_slack_short_reply_is_one_converted_part():
+    """Control: a reply under the limit is still converted and sent whole."""
+    post = FakePost()
+    slack.make_hosted("https://platform", "tok", post=post)(
+        _message("**Calendar** and [a link](https://x.io)", "slack", {"channel": "C1"}))
+
+    assert post.payloads == [{"channel": "C1", "text": "*Calendar* and <https://x.io|a link>"}]
+
+
+def test_hosted_slack_long_reply_never_splits_a_mark_across_parts():
+    """A part is cut at a line end before conversion, so a link or an escaped
+    entity never straddles a boundary — the same contract Telegram's long
+    reply has. Converting first and slicing the converted text at a fixed
+    offset cuts `<https://…|…>` and `&amp;` in half."""
+    post = FakePost()
+    body = "x" * 3990 + "\n" + "[a link](https://x.io) and a & b"
+    slack.make_hosted("https://platform", "tok", post=post)(
+        _message(body, "slack", {"channel": "C1"}))
+
+    assert len(post.payloads) > 1
+    assert any("<https://x.io|a link>" in p["text"] for p in post.payloads), (
+        "a markdown link was split across Slack parts")
+    assert any("a &amp; b" in p["text"] for p in post.payloads), (
+        "an escaped entity was split across Slack parts")
+    # No part ends inside a mark: angle brackets balance in every part.
+    assert all(p["text"].count("<") == p["text"].count(">") for p in post.payloads)
+
+
 # ---- GitHub ----------------------------------------------------------------
 
 def test_github_gets_the_markdown_unchanged():

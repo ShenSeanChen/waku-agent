@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from waku.alwayson.outbox import Message
 from waku.alwayson.senders import Post, SendFailed, post_json
-from waku.alwayson.senders.format import slack_mrkdwn
+from waku.alwayson.senders.format import parts, slack_mrkdwn
 
 URL = "https://slack.com/api/chat.postMessage"
 # A row whose target holds "update_ts" edits that message instead. The bot
@@ -112,9 +112,12 @@ def make_hosted(base_url: str, platform_token: str, post: Post = post_json):
     def send(message: Message) -> None:
         if message.target.get("update_ts"):
             return   # the platform has no edit route yet (spec 041)
-        body = slack_mrkdwn(message.body)
-        for start in range(0, len(body), HOSTED_MAX_CHARS):
-            answer = post(url, _payload(message, body[start:start + HOSTED_MAX_CHARS]),
+        # Cut the Markdown at line ends first, then convert each part, the way
+        # the Telegram sender does. Converting first and slicing the converted
+        # text at a fixed offset splits a `<url|text>` link or an `&amp;` entity
+        # that happens to straddle the boundary, so the reply arrives broken.
+        for part in parts(message.body, HOSTED_MAX_CHARS):
+            answer = post(url, _payload(message, slack_mrkdwn(part)),
                           {"Authorization": f"Bearer {platform_token}"})
             if not answer.get("ok"):
                 error = answer.get("error")
