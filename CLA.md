@@ -1,6 +1,6 @@
 # Waku Agent Contributor License Agreement
 
-Version 1.0, DRAFT.
+Version 1.0.
 
 This agreement is the Apache Software Foundation Individual Contributor
 License Agreement, version 2.2, with the changes listed under
