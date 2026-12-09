@@ -16,7 +16,6 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-
 _ASCII_WORD_RE = re.compile(r"[a-z0-9]{3,}")
 _CJK_RUN_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]{2,}")
 
