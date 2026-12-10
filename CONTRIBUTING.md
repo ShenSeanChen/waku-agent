@@ -13,6 +13,33 @@ how the system works is what we push back on.
 covers your kind of change, and it lists exactly what CI blocks. If you work with a coding
 agent, it reads AGENTS.md on its own.
 
+## What we value most
+
+We review PRs in this order, so work near the top gets a faster answer:
+
+1. **Bug fixes**: crashes, wrong behaviour, lost data.
+2. **Channels and memory**: Slack, WhatsApp, Telegram, email, and Waku Memory. Waku is an
+   always-on assistant for a person or a team, so these are what people run every day.
+3. **Cross-platform fixes**: macOS, Linux, Windows and WSL2.
+4. **Security hardening**: prompt injection, path traversal, a secret that could leak.
+5. **Skills**: see below. A skill needs no Python.
+6. **New tools and providers**: see "Code contributions".
+7. **Documentation**: a wrong command, a stale line, a missing step.
+
+## Search before you build
+
+Duplicates are common here. Before you write anything, search open **and** merged PRs and
+issues for your topic:
+
+```bash
+gh search issues --repo ShenSeanChen/waku-agent "<your terms>"
+gh search prs --repo ShenSeanChen/waku-agent --state all "<your terms>"
+```
+
+If an open PR already fixes it, review that PR instead of opening a second one. If someone
+filed the issue and offered to fix it, leave it to them for a few days, or ask on the issue
+first.
+
 ## The easiest contribution: a skill (no Python needed)
 
 1. Copy [`skills/TEMPLATE.md`](skills/TEMPLATE.md) to `skills/community/<your-skill>/SKILL.md`
@@ -99,6 +126,10 @@ installs waku has to carry.
 - **CI runs on your PR** — if it's your first contribution, GitHub needs a
   maintainer to approve the run. If it seems stuck, say so on the PR; that
   delay is ours, not yours.
+- **We may finish your PR ourselves.** When a PR fixes a real problem and needs a small
+  change, a maintainer may push that change to your branch and merge your PR, or land your
+  commit in a maintainer PR with you kept as its author. Either way the commit carries your
+  name, and you show up as a contributor. We say so on your PR when we do it.
 
 ## Community
 
