@@ -152,6 +152,51 @@ def test_slack_bold_goes_out_as_mrkdwn():
     assert post.payloads == [{"channel": "C1", "text": "*Calendar*", "thread_ts": "1700.0001"}]
 
 
+def test_slack_long_reply_goes_out_in_parts_without_splitting_marks():
+    line = "**Calendar** has an event.\n"
+    post = FakePost({"ok": True, "ts": "1700.0002"})
+    sent = slack.make("xoxb-test", post=post)(
+        _message(line * 400, "slack", {"channel": "C1", "thread_ts": "1700.0001"}))
+
+    assert sent == "1700.0002"
+    assert len(post.payloads) > 1
+    for payload in post.payloads:
+        assert len(payload["text"]) <= slack.HOSTED_MAX_CHARS
+        assert payload["channel"] == "C1"
+        assert payload["thread_ts"] == "1700.0001"
+        assert payload["text"].count("*Calendar*") > 0
+    assert "".join(p["text"] + "\n" for p in post.payloads).count("*Calendar*") == 400
+
+
+def test_slack_parts_fit_after_mrkdwn_escaping_expands_the_text():
+    post = FakePost()
+    slack.make("xoxb-test", post=post)(_message("&" * 4000, "slack", {"channel": "C1"}))
+
+    assert len(post.payloads) > 1
+    assert all(len(payload["text"]) <= slack.HOSTED_MAX_CHARS for payload in post.payloads)
+    assert "".join(payload["text"] for payload in post.payloads) == "&amp;" * 4000
+
+
+def test_slack_approval_blocks_are_only_attached_to_the_first_part():
+    post = FakePost()
+    request = {"title": "Deploy", "why": "Ship it", "body": "Ready?", "code": "abcd1234"}
+    slack.make("xoxb-test", post=post)(
+        _message("**Deploy** ready\n" * 400, "slack", {"channel": "C1", "request": request}))
+
+    assert len(post.payloads) > 1
+    assert "blocks" in post.payloads[0]
+    assert all("blocks" not in payload for payload in post.payloads[1:])
+
+
+def test_slack_a_short_reply_still_posts_once_and_returns_its_timestamp():
+    post = FakePost({"ok": True, "ts": "1700.0002"})
+    sent = slack.make("xoxb-test", post=post)(
+        _message("**Calendar**", "slack", {"channel": "C1"}))
+
+    assert sent == "1700.0002"
+    assert post.payloads == [{"channel": "C1", "text": "*Calendar*"}]
+
+
 # ---- GitHub ----------------------------------------------------------------
 
 def test_github_gets_the_markdown_unchanged():
