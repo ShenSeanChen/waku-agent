@@ -125,7 +125,7 @@ class Rig:
         await self.runner.cleanup()
 
     async def call(self, body: dict | None = None, *, token=TOKEN, path="/v1/messages",
-                   method="POST"):
+                   method="POST", headers: dict | None = None):
         body = body if body is not None else {
             "model": SONNET, "max_tokens": 1000,
             "messages": [{"role": "user", "content": "hi"}]}
@@ -133,7 +133,7 @@ class Rig:
                 method, self.base + path, data=json.dumps(body),
                 headers={"x-api-key": token, "anthropic-version": "2023-06-01",
                          "content-type": "application/json",
-                         "anthropic-beta": "smuggled"}) as response:
+                         "anthropic-beta": "smuggled", **(headers or {})}) as response:
             return response.status, await response.read()
 
 
@@ -362,14 +362,18 @@ class FakeWallet:
         self.plan, self.left, self.raises = plan, left, raises
         self.allowed, self.notice = allowed, notice
         self.charges: list[tuple[str, str, float]] = []
+        self.clients: list[str] = []
+        self.chat_turns: list[str] = []
 
     async def balance(self, key):
         if self.raises:
             raise OSError("api.waku.one unreachable")
         return Balance(self.plan, self.left, allowed=self.allowed, notice=self.notice)
 
-    def charge(self, key, *, turn_id, model, usd):
+    def charge(self, key, *, turn_id, model, usd, client="", chat_turn=""):
         self.charges.append((key, model, usd))
+        self.clients.append(client)
+        self.chat_turns.append(chat_turn)
 
 
 class WalletRig(Rig):
@@ -390,6 +394,52 @@ def test_a_settled_call_is_charged_to_the_persons_credits(tmp_path):
 
     assert _run(go()) == 200
     assert wallet.charges == [(MEMORY_KEY, SONNET, pytest.approx(prices.cost(SONNET, USAGE)))]
+
+
+@pytest.mark.parametrize(("sent", "charged_as"), [
+    ({"X-Waku-Client": "waku-ios/1.2.2"}, "waku-ios/1.2.2"),
+    ({}, ""),
+    ({"X-Waku-Client": "evil-bot/1.0"}, ""),
+    ({"X-Waku-Client": "waku-ios/" + "9" * 41}, ""),
+    ({"X-Waku-Client": "waku-ios/1.2 bad"}, ""),
+])
+def test_the_app_a_call_came_from_reaches_the_charge_only_when_well_formed(
+        tmp_path, sent, charged_as):
+    """Waku-memory spec 108: the charge names the app, for attribution only,
+    and the header never reaches Anthropic."""
+    wallet = FakeWallet()
+
+    async def go():
+        async with WalletRig(tmp_path, FakeUpstream(), wallet) as rig:
+            status = (await rig.call(headers=sent))[0]
+            return status, rig.upstream.headers
+
+    status, upstream_headers = _run(go())
+    assert status == 200
+    assert wallet.clients == [charged_as]
+    assert all("x-waku-client" not in {k.lower() for k in h} for h in upstream_headers)
+
+
+@pytest.mark.parametrize(("sent", "charged_as"), [
+    ({"X-Waku-Turn": "t_0123456789abcdef"}, "t_0123456789abcdef"),
+    ({}, ""),
+    ({"X-Waku-Turn": "bad turn"}, ""),
+    ({"X-Waku-Turn": "t" * 65}, ""),
+])
+def test_the_chat_turn_reaches_the_charge_only_when_well_formed(tmp_path, sent, charged_as):
+    """Waku-memory spec 108: the charge carries the person's chat turn, so
+    the admin counts messages, not model calls. It never reaches Anthropic."""
+    wallet = FakeWallet()
+
+    async def go():
+        async with WalletRig(tmp_path, FakeUpstream(), wallet) as rig:
+            status = (await rig.call(headers=sent))[0]
+            return status, rig.upstream.headers
+
+    status, upstream_headers = _run(go())
+    assert status == 200
+    assert wallet.chat_turns == [charged_as]
+    assert all("x-waku-turn" not in {k.lower() for k in h} for h in upstream_headers)
 
 
 def test_a_free_person_at_zero_credits_never_reaches_anthropic(tmp_path):
@@ -507,8 +557,8 @@ def test_not_allowed_without_a_notice_gets_the_plans_sentence(tmp_path, plan, se
     assert status == 403 and body["error"]["message"] == sentence
 
 
-def test_allowed_is_served_even_at_zero(tmp_path):
-    status, _, sent = _refused(FakeWallet(plan="free", left=0, allowed=True), tmp_path)
+def test_allowed_with_credits_that_cover_the_call_is_served(tmp_path):
+    status, _, sent = _refused(FakeWallet(plan="free", left=1000, allowed=True), tmp_path)
     assert status == 200 and len(sent) == 1
 
 

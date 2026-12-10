@@ -139,3 +139,83 @@ def test_an_unknown_plan_is_an_unread_balance_so_the_dollar_cap_applies():
 
     verdict = asyncio.run(app.wallet_verdict(Unknown(), KEY, 0.0))
     assert verdict.kind == app.NO_BALANCE
+
+
+def test_a_charge_counts_against_the_cached_balance_until_a_read_includes_it():
+    """A $0.01 charge is 375 credits. While Waku Memory has not answered it,
+    the cached 1,000 carries charged_since 375; once it has, the next read
+    is fresh and the charge is in credits_left, so it no longer counts. A
+    charge Waku Memory refuses never took anything."""
+    landed = asyncio.Event()
+    status = iter([200, 400])
+
+    async def balance(request):
+        return web.json_response({"plan": "pro", "credits_left": 1000, "allowed": True})
+
+    async def charge(request):
+        await landed.wait()
+        return web.json_response({"charged": 375}, status=next(status))
+
+    async def test(wallet, clock):
+        await wallet.balance(KEY)
+        task = wallet.charge(KEY, turn_id="t1", model="m", usd=0.01)
+        in_flight = (await wallet.balance(KEY)).charged_since
+        landed.set()
+        await task
+        clock[0] += 1
+        after = (await wallet.balance(KEY)).charged_since
+        refused = wallet.charge(KEY, turn_id="t2", model="m", usd=0.01)
+        await refused
+        return in_flight, after, (await wallet.balance(KEY)).charged_since
+
+    answers = _serve({("GET", "/agent-usage/balance"): balance,
+                      ("POST", "/agent-usage"): charge}, test)
+    assert answers == (375, 0, 0)
+
+
+def test_a_charge_names_the_app_only_when_it_is_well_formed(monkeypatch):
+    """Waku-memory spec 108: Waku Memory records the usage row's harness from
+    X-Waku-Client; a missing or malformed name sends no header at all."""
+    monkeypatch.setattr(wallet_module, "RETRY_DELAYS", ())
+    seen: dict[str, str | None] = {}
+
+    async def usage(request):
+        report = await request.json()
+        seen[report["turn_id"]] = request.headers.get("X-Waku-Client")
+        return web.json_response({"charged": 1})
+
+    async def test(wallet, clock):
+        wallet.charge(KEY, turn_id="ios", model="m", usd=0.01, client="waku-ios/1.2.2")
+        wallet.charge(KEY, turn_id="none", model="m", usd=0.01)
+        wallet.charge(KEY, turn_id="bad", model="m", usd=0.01, client="waku-ios/1\r\nX: y")
+        wallet.charge(KEY, turn_id="other", model="m", usd=0.01, client="curl/8.0")
+        while wallet._pending:
+            await asyncio.sleep(0.01)
+
+    _serve({("POST", "/agent-usage"): usage}, test)
+    assert seen == {"ios": "waku-ios/1.2.2", "none": None, "bad": None, "other": None}
+
+
+def test_a_charge_carries_the_chat_turn_only_when_well_formed(monkeypatch):
+    """Waku-memory spec 108: X-Waku-Turn lets Waku Memory count one chat
+    message once, however many model calls it made. turn_id in the body
+    stays the per-call idempotency key."""
+    monkeypatch.setattr(wallet_module, "RETRY_DELAYS", ())
+    seen: dict[str, str | None] = {}
+
+    async def usage(request):
+        report = await request.json()
+        seen[report["turn_id"]] = request.headers.get("X-Waku-Turn")
+        return web.json_response({"charged": 1})
+
+    async def test(wallet, clock):
+        wallet.charge(KEY, turn_id="a", model="m", usd=0.01, chat_turn="t_0123456789abcdef")
+        wallet.charge(KEY, turn_id="b", model="m", usd=0.01, chat_turn="t_0123456789abcdef")
+        wallet.charge(KEY, turn_id="none", model="m", usd=0.01)
+        wallet.charge(KEY, turn_id="bad", model="m", usd=0.01, chat_turn="t\r\nX: y")
+        while wallet._pending:
+            await asyncio.sleep(0.01)
+
+    _serve({("POST", "/agent-usage"): usage}, test)
+    assert seen == {"a": "t_0123456789abcdef", "b": "t_0123456789abcdef",
+                    "none": None, "bad": None}

@@ -15,11 +15,18 @@ ever read or charge that person (waku-memory spec 040 D1):
 
 Neither ever blocks or fails a model call. An unreachable Waku Memory leaves
 the $1 cap as the only limit, which is where the free tier started.
+
+A cached balance goes stale the moment this proxy charges the person, and a
+turn makes several calls inside one minute. So the wallet remembers every
+charge it sent until a balance read that started after Waku Memory took it,
+and each Balance it returns says how many credits those charges hold
+(`charged_since`). The proxy subtracts them before it lets the next call run.
 """
 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -27,6 +34,12 @@ from dataclasses import dataclass
 import aiohttp
 
 from hosted import log
+from hosted.core.client import HEADER, client_name
+from hosted.proxy import credits
+from hosted.proxy.turns import turn_id
+
+# The chat turn a model call belongs to, as the container sent it (app.py).
+CHAT_TURN_HEADER = "X-Waku-Turn"
 
 _LOG = log.get(__name__)
 BALANCE_CACHE_SECONDS = 60.0
@@ -48,6 +61,17 @@ class Balance:
     allowed: bool | None = None
     notice: str | None = None
     state: str | None = None
+    # Credits this proxy charged that `credits_left` does not show yet: sent
+    # after the balance was read, or still on their way to Waku Memory.
+    charged_since: int = 0
+
+
+@dataclass
+class _Sent:
+    """One charge this wallet sent, until a balance read includes it."""
+
+    credits: int
+    landed_at: float | None = None   # when Waku Memory answered 200
 
 
 class WakuMemoryWallet:
@@ -58,11 +82,13 @@ class WakuMemoryWallet:
         self._now = now
         self._balances: dict[str, tuple[float, Balance]] = {}
         self._pending: set[asyncio.Task] = set()
+        self._sent: dict[str, list[_Sent]] = {}
 
     async def balance(self, key: str) -> Balance | None:
         cached = self._balances.get(key)
         if cached is not None and self._now() - cached[0] < BALANCE_CACHE_SECONDS:
-            return cached[1]
+            return self._with_sent(key, cached[1])
+        started = self._now()
         async with self._session.get(
                 f"{self._api}/agent-usage/balance",
                 headers={"Authorization": f"Bearer {key}"},
@@ -81,29 +107,60 @@ class WakuMemoryWallet:
             allowed=allowed if isinstance(allowed, bool) else None,
             notice=notice if isinstance(notice, str) and notice.strip() else None,
             state=state if state in CREDIT_STATES else None)
+        # A charge Waku Memory took before this read started is in
+        # credits_left now; one still on its way, or taken since, is not.
+        self._sent[key] = [sent for sent in self._sent.get(key, [])
+                           if sent.landed_at is None or sent.landed_at > started]
         # A refusal is not cached: a person who just bought credits must not
         # stay refused for the rest of the cache window (review, 2026-11-26).
         if balance.allowed is not False:
-            self._balances[key] = (self._now(), balance)
-        return balance
+            self._balances[key] = (started, balance)
+        return self._with_sent(key, balance)
 
-    def charge(self, key: str, *, turn_id: str, model: str, usd: float) -> asyncio.Task:
+    def _with_sent(self, key: str, balance: Balance) -> Balance:
+        held = sum(sent.credits for sent in self._sent.get(key, []))
+        return dataclasses.replace(balance, charged_since=held)
+
+    def charge(self, key: str, *, turn_id: str, model: str, usd: float,
+               client: str = "", chat_turn: str = "") -> asyncio.Task:
+        # Counted against the balance from this moment, before the POST has
+        # even started, so the person's next call cannot spend these credits.
+        sent = _Sent(credits.to_credits(usd))
+        self._sent.setdefault(key, []).append(sent)
         task = asyncio.get_running_loop().create_task(
-            self._charge(key, {"turn_id": turn_id, "model": model, "usd": round(usd, 6)}))
+            self._charge(key, {"turn_id": turn_id, "model": model, "usd": round(usd, 6)}, sent,
+                         client_name(client), chat_turn))
         self._pending.add(task)
         task.add_done_callback(self._pending.discard)
         return task
 
-    async def _charge(self, key: str, report: dict) -> int | None:
+    def _forget(self, key: str, sent: _Sent) -> None:
+        """A charge Waku Memory never took holds no credits."""
+        charges = self._sent.get(key, [])
+        if sent in charges:
+            charges.remove(sent)
+
+    async def _charge(self, key: str, report: dict, sent: _Sent,
+                      client: str = "", chat_turn: str = "") -> int | None:
+        headers = {"Authorization": f"Bearer {key}"}
+        if client:
+            # Waku Memory records the usage row's harness from it (spec 108).
+            headers[HEADER] = client
+        if turn_id(chat_turn):
+            # The person's chat turn, so the admin counts messages, not the
+            # several model calls one message makes. turn_id above stays the
+            # per-call idempotency key. An old Waku Memory ignores the header.
+            headers[CHAT_TURN_HEADER] = chat_turn
         for attempt, delay in enumerate((0.0, *RETRY_DELAYS)):
             if delay:
                 await asyncio.sleep(delay)
             try:
                 async with self._session.post(
                         f"{self._api}/agent-usage", json=report,
-                        headers={"Authorization": f"Bearer {key}"},
+                        headers=headers,
                         timeout=aiohttp.ClientTimeout(total=TIMEOUT_SECONDS)) as response:
                     if response.status == 200:
+                        sent.landed_at = self._now()
                         self._balances.pop(key, None)   # the next read sees the charge
                         try:
                             body = await response.json(content_type=None)
@@ -113,11 +170,13 @@ class WakuMemoryWallet:
                     if response.status < 500:
                         _LOG.warning("agent usage %s refused: %s", report["turn_id"],
                                      response.status)
+                        self._forget(key, sent)
                         return None
             except (aiohttp.ClientError, TimeoutError) as exc:
                 _LOG.info("agent usage %s attempt %s failed: %s",
                           report["turn_id"], attempt + 1, exc)
         _LOG.warning("agent usage %s not charged after retries", report["turn_id"])
+        self._forget(key, sent)
         return None
 
 

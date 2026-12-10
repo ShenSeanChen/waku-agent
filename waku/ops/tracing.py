@@ -26,7 +26,10 @@ names `gen_ai.operation.name`, `gen_ai.tool.type` and `gen_ai.tool.call.id`.
 Its `args` are redacted and trimmed to 500 characters
 (`waku/ops/observability.py`); its `output` is kept whole. An `llm` line
 carries `turn_id`, `cost_usd` (the `pricing.py` estimate for its tokens),
-`span: "llm"` and `gen_ai.operation.name: "chat"`. The OTel export uses the
+`span: "llm"`, `gen_ai.operation.name: "chat"` and the call's `duration_ms`.
+Spec 039: each line written inside a turn has `t_ms`, and the turn ends with
+a `timing` line that says where its time went (waku/ops/turn_timing.py).
+The OTel export uses the
 GenAI semantic-convention names (`observability.GENAI`, the one mapping).
 """
 
@@ -35,6 +38,7 @@ from __future__ import annotations
 import json
 import secrets
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -42,6 +46,7 @@ from pathlib import Path
 
 from waku.config import Settings
 from waku.ops import observability
+from waku.ops.turn_timing import TurnClock
 
 
 def _now() -> str:
@@ -90,6 +95,8 @@ class Tracer:
         # while the next turn writes from the gateway's, and two appends to
         # one file can interleave into a line neither wrote.
         self._write_lock = threading.Lock()
+        # Spec 039: where each turn's time goes, written as its `timing` line.
+        self.clock = TurnClock()
 
     def _init_otel(self, settings: Settings):
         if not settings.otel_endpoint:
@@ -125,6 +132,10 @@ class Tracer:
                         pass
                 self._trace_encoding_checked = True
             record["ts"] = _now()
+            # Spec 039: where the line falls in its turn, in milliseconds,
+            # so a reader can see where the time went without the clock.
+            if (at := self.clock.elapsed_ms()) is not None and "t_ms" not in record:
+                record["t_ms"] = at
             with self.path.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
 
@@ -149,6 +160,8 @@ class Tracer:
 
     # ---- the Observer: called by the loop for every llm/tool/gate/... event
     def event(self, kind: str, event: dict) -> None:
+        if kind == "text":
+            self.clock.see(kind, event)   # the first word, and each call's first token
         if kind in ("text", "tool_start"):
             # streaming token deltas and "a tool has started" (spec 039 E1)
             # are for the live UI, not the trace: the `tool` event that ends
@@ -175,6 +188,9 @@ class Tracer:
             # Spec 021: a plugin hook's call. Stop runs after the turn ended
             # and names its turn itself; every other hook runs inside it.
             event = {"turn_id": self.turn_id, **event, "span": "hook"}
+            if event["turn_id"] != self.turn_id:
+                event["t_ms"] = None   # a late Stop: not a moment of this turn
+        self.clock.see(kind, event)
         self._write({"type": kind, **event})
         if self._otel_tracer and self._span_ctx is not None:
             with self._otel_tracer.start_as_current_span(
@@ -193,6 +209,7 @@ class Tracer:
     @contextmanager
     def turn(self, user_message: str):
         self.turn_id = "t_" + secrets.token_hex(8)
+        self.clock.start()
         self._write({"type": "turn_start", "turn_id": self.turn_id,
                      "user_message": user_message})
         if self._otel_tracer:
@@ -209,6 +226,10 @@ class Tracer:
             yield self
 
     def end_turn(self, reply: str, iterations: int) -> None:
+        if self.clock.running:
+            # Spec 039: one line that says where the turn's time went
+            # (waku/ops/turn_timing.py)
+            self._write({"type": "timing", "turn_id": self.turn_id, **self.clock.finish()})
         self._write({"type": "turn_end", "turn_id": self.turn_id, "reply": reply,
                      "iterations": iterations})
         self.turn_id = ""
@@ -231,11 +252,14 @@ class _MeteredMessages:
         self._client, self._kind, self._notify = client, kind, notify
 
     def create(self, **kwargs):
+        started = time.perf_counter()
         response = self._client.messages.create(**kwargs)
         usage = getattr(response, "usage", None)
         self._notify("llm", {"kind": self._kind, "model": kwargs.get("model", ""),
                              "usage": {"in": getattr(usage, "input_tokens", 0) or 0,
-                                       "out": getattr(usage, "output_tokens", 0) or 0}})
+                                       "out": getattr(usage, "output_tokens", 0) or 0},
+                             # spec 039: how long the call took
+                             "duration_ms": int((time.perf_counter() - started) * 1000)})
         return response
 
 

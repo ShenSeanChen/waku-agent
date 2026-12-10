@@ -58,10 +58,13 @@ class FakeWallet:
         self.charges: list[dict] = []
 
     async def balance(self, key):
-        state = self.states.pop(0) if self.states else None
+        # The state for the call about to run: the proxy may read the balance
+        # more than once per call, so the index is the calls charged so far.
+        done = len(self.charges)
+        state = self.states[done] if done < len(self.states) else None
         return Balance("pro", 500_000, allowed=True if state else None, state=state)
 
-    def charge(self, key, *, turn_id, model, usd):
+    def charge(self, key, *, turn_id, model, usd, client="", chat_turn=""):
         self.charges.append({"model": model, "usd": usd})
         future = asyncio.get_running_loop().create_future()
         answer = self.answers.pop(0) if self.answers else "ok"

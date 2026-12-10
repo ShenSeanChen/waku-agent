@@ -1,6 +1,6 @@
 # Kimi K3, explained for a stats brain
 
-A companion to the whiteboard in [`whiteboards/k3-architecture.excalidraw`](whiteboards/k3-architecture.excalidraw).
+One of the model notes in [lab/models/](../README.md).
 Written for someone who knows statistics well but hasn't touched deep learning in a
 while. Every concept is anchored to something you already use — weighted averages,
 online estimators, mixture models, boosting, memoization — so the jargon stops being
@@ -15,7 +15,7 @@ those savings passed through.
 
 ---
 
-## The whiteboard, section by section
+## How it works, section by section
 
 ### 1. The MoE — a 2.8T brain, only ~50B awake at once
 

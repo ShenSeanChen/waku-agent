@@ -10,6 +10,7 @@
       If you fixed a bug, add the case that catches it.
 - [ ] `make gate` and `make lint` pass locally.
 - [ ] Any doc sentence this change makes false is fixed in this PR too.
+- [ ] First PR here? I signed the [CLA](../CLA.md) with a comment on this PR.
 
 **How you tested it** — commands, and what you saw:
 

@@ -12,13 +12,22 @@ Memory has not written one:
 
 Every refusal carries the code `credits_used_up`, so a caller recognises it
 without matching English text that may change.
+
+It also holds the one conversion from dollars to credits, so the proxy can
+tell before a call whether the person's balance covers it.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import math
 
 CREDITS_USED_UP = "credits_used_up"
+# What Waku Memory charges for one dollar of model cost since its spec 106:
+# `ceil(usd * CREDITS_PER_USD)` in waku-memory's waku_api/agent_usage.py, with
+# CREDITS_PER_USD defined in its waku_domain/plans.py. Keep the two equal:
+# the proxy's estimate of a call in credits is only as good as this number.
+CREDITS_PER_USD = 37_500
 PLAN_URL = "https://www.waku.one/settings/plan"
 
 # The contract's copy, word for word. {reset} is a day like "1 Dec".
@@ -44,3 +53,9 @@ def used_up_notice(plan: str, at: float) -> str:
     if plan == "free":
         return FREE_EMPTY.format(reset=reset_day(at))
     return PRO_EMPTY
+
+
+def to_credits(usd: float) -> int:
+    """The credits Waku Memory takes for `usd`: rounded to the micro-dollar the
+    wallet sends (wallet.charge), then up to a whole credit."""
+    return math.ceil(round(usd, 6) * CREDITS_PER_USD)

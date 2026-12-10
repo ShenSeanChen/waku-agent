@@ -26,6 +26,7 @@ from typing import Any
 
 import anthropic
 
+from waku.loop.trim import cap_result
 from waku.tools.registry import ToolRegistry
 
 # Observers let the gateway show tool calls live and let ops/tracing record
@@ -87,17 +88,81 @@ def error_text(exc: BaseException) -> str:
 CACHE_BREAKPOINT = {"type": "ephemeral"}
 
 
+# Anthropic reads a request in this order: tools, system prompt, messages. A
+# breakpoint caches everything before it, and a request may carry at most 4.
+# A cached hosted call carries exactly these:
+#   1. the last tool definition      the tools alone
+#   2. the end of the stable prefix  + the part of the system prompt that
+#                                      is the same on every turn
+#   3. the last system block         + the time, memory and skills of this turn
+#   4. the message before the newest user message
+#                                    + the conversation so far
+# On the second and later calls of a turn, breakpoint 4 reads everything the
+# call before wrote, and only the newest tool results are new input. The
+# newest message is left out on purpose: trim.shrink_seen cuts a tool result
+# once the model has read it, so the newest results change before the next
+# call, and a prefix that included them would never be read again.
+MAX_BREAKPOINTS = 4
+# Anthropic refuses a breakpoint on these: they are cached with their turn.
+_UNCACHEABLE_BLOCKS = frozenset({"thinking", "redacted_thinking"})
+
+
 def cached_system(system: str, prefix: str) -> str | list[dict]:
-    """`system` as Anthropic text blocks with one cache breakpoint at the end
-    of `prefix`, or `system` unchanged when there is no prefix or the prompt
-    does not start with it. Anthropic renders the tools before the system
-    prompt, so the breakpoint caches the tool schemas and the prefix both."""
+    """`system` as Anthropic text blocks with a cache breakpoint at the end of
+    `prefix` and another at the end of the prompt, or `system` unchanged when
+    there is no prefix or the prompt does not start with it."""
     if not prefix or not system.startswith(prefix):
         return system
     blocks = [{"type": "text", "text": prefix, "cache_control": dict(CACHE_BREAKPOINT)}]
     if rest := system[len(prefix):]:
-        blocks.append({"type": "text", "text": rest})
+        blocks.append({"type": "text", "text": rest, "cache_control": dict(CACHE_BREAKPOINT)})
     return blocks
+
+
+def cached_tools(schemas: list[dict]) -> list[dict]:
+    """The tool schemas with a breakpoint on the last one. The list and the
+    registry's own dicts are left as they were."""
+    if not schemas:
+        return schemas
+    return [*schemas[:-1], {**schemas[-1], "cache_control": dict(CACHE_BREAKPOINT)}]
+
+
+def _block_dict(block) -> dict:
+    """A content block as the dict the API is sent: a dict as it is, an SDK
+    block (what `response.content` holds) as the SDK would send it."""
+    if isinstance(block, dict):
+        return dict(block)
+    if hasattr(block, "model_dump"):
+        return block.model_dump(mode="json", exclude_unset=True, by_alias=True)
+    return dict(vars(block))
+
+
+def cached_messages(messages: list[dict]) -> list[dict]:
+    """A copy of `messages` with a breakpoint on the last cacheable block of
+    the message before the newest user message. Only that one message is
+    copied; `messages` itself, which the turn keeps and traces, is unchanged.
+    With no earlier message, or nothing in it that may carry a breakpoint,
+    the list comes back as it was."""
+    newest = next((i for i in range(len(messages) - 1, -1, -1)
+                   if messages[i].get("role") == "user"), None)
+    if not newest:
+        return messages
+    before = messages[newest - 1]
+    content = before.get("content")
+    if isinstance(content, str):
+        blocks = [{"type": "text", "text": content}] if content else []
+    else:
+        blocks = [_block_dict(block) for block in content or []]
+    for block in reversed(blocks):
+        if block.get("type") in _UNCACHEABLE_BLOCKS:
+            continue
+        if block.get("type") == "text" and not block.get("text"):
+            continue   # Anthropic refuses a breakpoint on empty text
+        block["cache_control"] = dict(CACHE_BREAKPOINT)
+        copy = list(messages)
+        copy[newest - 1] = {**before, "content": blocks}
+        return copy
+    return messages
 
 
 def _usage(response) -> dict:
@@ -190,13 +255,15 @@ def run_loop(
     A refused call does not run, and the model reads the reason as its
     result. The loop does not know where the answer came from.
 
-    `cache_prefix`, when given and the system prompt starts with it, is sent
-    as its own text block with a prompt-cache breakpoint (spec 039 B3), so
-    every call of the turn after the first reads the tools and that prefix
-    from the cache. Only a provider that takes Anthropic's `cache_control`
-    is given one."""
+    `cache_prefix`, when given and the system prompt starts with it, turns
+    on Anthropic's prompt cache (spec 039 B3): the call carries the four
+    breakpoints listed above MAX_BREAKPOINTS, so every call of the turn after
+    the first reads the tools, the system prompt and the conversation so far
+    from the cache. Only a provider that takes Anthropic's `cache_control` is
+    given a prefix."""
     notify = observer or (lambda kind, ev: None)
     prompt = cached_system(system, cache_prefix)
+    caching = prompt is not system
     result = LoopResult(reply="")
     can_stream = stream and hasattr(client.messages, "stream")
 
@@ -206,12 +273,16 @@ def run_loop(
             trim(messages)
 
         # ---- reason: one LLM call with the current working memory
+        schemas, sent = tools.schemas(), messages
+        if caching:
+            schemas, sent = cached_tools(schemas), cached_messages(messages)
+        started = time.perf_counter()   # spec 039: the call's duration_ms
         response = None
         if can_stream:
             try:
                 with client.messages.stream(
-                    model=model, system=prompt, messages=messages,
-                    tools=tools.schemas(), max_tokens=max_tokens,
+                    model=model, system=prompt, messages=sent,
+                    tools=schemas, max_tokens=max_tokens,
                 ) as s:
                     for delta in s.text_stream:
                         notify("text", {"delta": delta})
@@ -228,12 +299,13 @@ def run_loop(
             response = client.messages.create(
                 model=model,
                 system=prompt,
-                messages=messages,
-                tools=tools.schemas(),
+                messages=sent,
+                tools=schemas,
                 max_tokens=max_tokens,
             )
         notify("llm", {"iteration": iteration, "stop_reason": response.stop_reason,
-                       "usage": _usage(response)})
+                       "usage": _usage(response),
+                       "duration_ms": int((time.perf_counter() - started) * 1000)})
 
         # the assistant's turn (text and/or tool requests) joins working memory
         messages.append({"role": "assistant", "content": response.content})
@@ -267,8 +339,11 @@ def run_loop(
                 event["denied"] = True
             result.tool_calls.append(event)
             notify("tool", event)
+            # Spec 039: the model reads at most RESULT_CHARS (trim.py) of one
+            # result; the event above keeps it whole for the trace.
             tool_results.append(
-                {"type": "tool_result", "tool_use_id": call.id, "content": output}
+                {"type": "tool_result", "tool_use_id": call.id,
+                 "content": cap_result(call.name, output)}
             )
         messages.append({"role": "user", "content": tool_results})
 
@@ -277,13 +352,14 @@ def run_loop(
     # rather than throwing it away. If that call fails, say so the old way.
     result.limit_reached = True
     result.reply = _final_answer(client, model, prompt, messages, tools, max_tokens,
-                                 notify, trim, max_iterations + 1) or LIMIT_REPLY
+                                 notify, trim, max_iterations + 1, caching) or LIMIT_REPLY
     return result
 
 
 def _final_answer(client, model: str, system: str | list[dict], messages: list[dict],
                   tools: ToolRegistry,
-                  max_tokens: int, notify: Observer, trim, iteration: int) -> str:
+                  max_tokens: int, notify: Observer, trim, iteration: int,
+                  caching: bool = False) -> str:
     """The one tools-off call after max_iterations: its text, or "" when it
     failed or wrote none. The tool definitions are still sent, because
     Anthropic refuses a history with tool_use blocks and no tools; tool_choice
@@ -293,10 +369,14 @@ def _final_answer(client, model: str, system: str | list[dict], messages: list[d
     note = f"\n\n{LIMIT_NOTE}"
     final_system = ([*system, {"type": "text", "text": note}] if isinstance(system, list)
                     else system + note)
+    schemas, sent = tools.schemas(), messages
+    if caching:
+        schemas, sent = cached_tools(schemas), cached_messages(messages)
+    started = time.perf_counter()
     try:
         response = client.messages.create(
-            model=model, system=final_system, messages=messages,
-            tools=tools.schemas(), tool_choice={"type": "none"}, max_tokens=max_tokens)
+            model=model, system=final_system, messages=sent,
+            tools=schemas, tool_choice={"type": "none"}, max_tokens=max_tokens)
     except Exception as exc:
         log.warning("the final answer after the iteration limit failed: %s", error_text(exc))
         return ""
@@ -304,7 +384,8 @@ def _final_answer(client, model: str, system: str | list[dict], messages: list[d
     # and the receipt counts it apart; final_answer is the flag to look for
     notify("llm", {"iteration": iteration, "kind": "final", "final_answer": True,
                    "stop_reason": response.stop_reason,
-                   "usage": _usage(response)})
+                   "usage": _usage(response),
+                   "duration_ms": int((time.perf_counter() - started) * 1000)})
     text = [b for b in response.content if b.type == "text"]
     if text:
         messages.append({"role": "assistant", "content": text})
