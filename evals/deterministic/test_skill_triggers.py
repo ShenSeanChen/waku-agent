@@ -158,3 +158,22 @@ def test_pr_desk_skill_triggers():
     assert _loaded("morning PR digest")[:1] == ["pr-desk"]
     for message in EVERYDAY:
         assert "pr-desk" not in _loaded(message), message
+
+
+def test_cjk_only_prompt_triggers_matching_skill(tmp_path):
+    """#478: Chinese-only prompts extract CJK bigrams instead of zero tokens."""
+    skill_dir = tmp_path / "interview-prep-zh"
+    skill_dir.mkdir()
+    (skill_dir / "SKILL.md").write_text(
+        "---\n"
+        "name: interview-prep-zh\n"
+        "description: 准备技术面试、系统设计与算法题练习。\n"
+        "---\n"
+        "Use structured interview drills.\n",
+        encoding="utf-8",
+    )
+    loader = SkillLoader([tmp_path])
+
+    assert [s.name for s in loader.match("帮我准备一场技术面试")] == ["interview-prep-zh"]
+    assert loader.match("今天天气怎么样") == []
+    assert loader.match("帮我查一下快递") == []

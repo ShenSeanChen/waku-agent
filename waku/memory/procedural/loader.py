@@ -16,6 +16,19 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+_ASCII_WORD_RE = re.compile(r"[a-z0-9]{3,}")
+_CJK_RUN_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]{2,}")
+
+
+def _tokenize(text: str) -> set[str]:
+    """Extract ASCII words (3+ chars) and CJK character bigrams for keyword overlap."""
+    lowered = text.lower()
+    tokens = set(_ASCII_WORD_RE.findall(lowered))
+    for run in _CJK_RUN_RE.findall(lowered):
+        for i in range(len(run) - 1):
+            tokens.add(run[i : i + 2])
+    return tokens
+
 
 @dataclass
 class Skill:
@@ -82,10 +95,10 @@ class SkillLoader:
         Evals page grading every traced turn)."""
         if rescan and self._scan_sig() != self._sig:   # a skill was added/edited — reload
             self.refresh()
-        msg_words = set(re.findall(r"[a-z0-9]{3,}", message.lower()))
+        msg_words = _tokenize(message)
         scored = []
         for skill in self.skills:
-            skill_words = set(re.findall(r"[a-z0-9]{3,}", (skill.name + " " + skill.description).lower()))
+            skill_words = _tokenize(skill.name + " " + skill.description)
             overlap = len(msg_words & skill_words)
             if overlap >= 2:
                 scored.append((overlap, skill))
