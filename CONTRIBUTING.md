@@ -59,6 +59,9 @@ Before you write code, find two things:
 - CI runs ruff, the skills validator, the `.env.example` check and every deterministic eval.
   The judge evals need an API key, so CI does not run them; `make gate` does, if you have a key.
 - The PR template asks how you tested your change. The review will ask too.
+- Sign the [contributor license agreement](CLA.md) once, on your first PR: post the
+  sentence in its section 8 as a comment. You keep your copyright. The agreement lets the
+  maintainers release your contribution under any license, and a PR does not merge without it.
 
 ## Scope — what we'll say no to, kindly
 
@@ -99,7 +102,8 @@ installs waku has to carry.
 
 ## Community
 
-Questions, show-and-tell, pair-debugging: [Discord](https://discord.gg/ebbdvSCXqu). By
-contributing you agree your work is licensed under the repo's MIT license. The brand assets
+Questions, show-and-tell, pair-debugging: [Discord](https://discord.gg/ebbdvSCXqu). Your
+contribution is released under the license of the directory it lands in: Elastic License 2.0
+for `hosted/` ([hosted/LICENSE](hosted/LICENSE)), MIT for everything else. The brand assets
 listed in [LICENSE-BRAND](LICENSE-BRAND) — the design system and the Waku mark — are not
 MIT and are not open for reuse outside waku-agent.
