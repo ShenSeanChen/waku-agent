@@ -27,13 +27,13 @@ In a checkout, `uv run waku …` needs no venv activation. Three ways to run it:
 | `source .venv/bin/activate` → `waku dashboard` | activate once, bare `waku` all session |
 | `uv tool install .` → `waku dashboard` | install `waku` **globally**, forever |
 
-**Check:** `waku connections` prints a list of integrations.
+**Check:** Run `waku connections` after installing from PyPI, or
+`uv run waku connections` from a source checkout. The command lists integrations.
 
 ## 2. Add one key
 
-```bash
-cp .env.example .env
-```
+Create a `.env` file in the folder where you run Waku. If you cloned the
+repository, you can copy its `.env.example` to get started.
 
 Set `WAKU_PROVIDER=` and paste that provider's key. Anthropic is the default;
 OpenAI, Gemini, DeepSeek, MiniMax, Kimi, GLM, xAI, OpenRouter, Groq, Amazon
