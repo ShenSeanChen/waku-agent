@@ -47,7 +47,7 @@ from waku.integrations import (
 )
 from waku.key_locations import model_key_locations
 from waku.loop.agent import credits_notice, error_text
-from waku.loop.models import CLIENT_HEADER, TurnTagged, client_name, models_for
+from waku.loop.models import CLIENT_HEADER, models_for, turn_client
 from waku.memory import tool_note
 from waku.memory_choice import card as memory_choice_card
 from waku.ops import browser_agent, commands, compare_history
@@ -143,16 +143,11 @@ def chat_stream(message: str, emit, client: str = "") -> None:
         agent = get_agent()
         maybe_rotate_session(agent)
         start = datetime.now(UTC)
-        # waku-platform only: the app this turn came from rides on every
-        # model call to the proxy, for attribution (waku-memory spec 108).
-        tagged = isinstance(getattr(agent, "client", None), TurnTagged)
-        if tagged:
-            agent.client.client_name = client_name(client)
-        try:
+        # The app this turn came from rides on every model call to the
+        # waku-platform proxy (waku-memory spec 108) and on every request to
+        # Waku Memory's MCP endpoint (spec 117), for attribution only.
+        with turn_client(agent, client):
             result = agent.respond(message, observer=observer, source="dashboard", stream=True)
-        finally:
-            if tagged:
-                agent.client.client_name = ""
         latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
 
     gate = next((e for e in events if e["kind"] == "gate"), None)
@@ -1490,10 +1485,21 @@ def embed_theme(query: str) -> str | None:
     return given[0] if len(given) == 1 and given[0] in EMBED_THEMES else None
 
 
+# The channel the embedded chat names itself as (waku-memory spec 117). Only
+# waku.one may frame /embed/chat, so a turn sent from this page is the web
+# console's. The version is this agent's: the page is served by the agent,
+# and the web console has no version of its own that the page could know.
+def embed_client() -> str:
+    from waku import __version__
+
+    return f"waku-web/{__version__}"
+
+
 def embed_page(header: str | None, theme: str | None = None) -> bytes:
     page = (STATIC / "embed.html").read_text(encoding="utf-8")
     attr = f' data-theme="{theme}"' if theme in EMBED_THEMES else ""
     return (page.replace("@@EMBED_ORIGINS@@", html.escape(" ".join(embed_origins(header))))
+                .replace("@@WAKU_CLIENT@@", html.escape(embed_client()))
                 .replace("<html@@THEME@@>", f"<html{attr}>")).encode("utf-8")
 
 

@@ -45,6 +45,7 @@ from typing import Any
 from waku.alwayson import approvals, events, outbox, runs, timers
 from waku.alwayson.events import Event
 from waku.loop.agent import credits_notice, text_with_sign_in
+from waku.loop.models import turn_client
 from waku.memory import tool_note
 
 BATCH_WAIT_SECONDS = 3.0
@@ -141,6 +142,17 @@ def reply_address(batch: list[Event]) -> tuple[str, dict] | None:
 
 # The sources that `waku serve` writes itself. Nobody sent these events.
 INTERNAL = ("timer", approvals.SOURCE)
+
+
+def channel_client(source: str) -> str:
+    """The X-Waku-Client a batch's turn carries (waku-memory spec 117):
+    `waku-slack/<version>` for a message someone sent in Slack, so the model
+    calls' charge and the Waku Memory calls are filed under Slack. Every
+    other source, a timer set from Slack included, names no channel."""
+    from waku import __version__
+
+    return f"waku-slack/{__version__}" if source == "slack" else ""
+
 
 # What a run reads when the owner answered a call that was waiting. The first
 # line is the outcome.
@@ -530,8 +542,9 @@ class AgentRun:
         text = render(batch)
         self._log(f"{session_id} › {text}")
         # send_message reads this to key its rows to the run it is called from.
-        with outbox.running(self._agent.settings.home, str(run.id), reply_address(batch),
-                            only=DESK_TOOLS if is_desk(batch) else None):
+        with (outbox.running(self._agent.settings.home, str(run.id), reply_address(batch),
+                             only=DESK_TOOLS if is_desk(batch) else None),
+              turn_client(self._agent, channel_client(batch[0].source))):
             result = self._agent.respond(text, observer=self._observer,
                                          source=batch[0].source)
         self._log(f"waku › {result.reply}")
