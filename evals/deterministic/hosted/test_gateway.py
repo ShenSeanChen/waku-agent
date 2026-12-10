@@ -871,6 +871,32 @@ def test_the_container_never_sees_the_cookie_or_any_other_credential(wired):
                     "x-waku-background"}
 
 
+@pytest.mark.parametrize(("sent", "seen"), [
+    ("waku-ios/1.2.2", "waku-ios/1.2.2"),
+    ("waku-web/3f9c2ab", "waku-web/3f9c2ab"),
+    (None, None),
+    ("evil-bot/1.0", None),
+    ("waku-ios/" + "9" * 41, None),
+    ("waku-ios/1.2; admin=1", None),
+])
+def test_the_app_name_reaches_the_container_only_when_well_formed(wired, sent, seen):
+    """Waku-memory spec 108: X-Waku-Client goes in for attribution, and only
+    in the exact shape `waku-(ios|android|web)/<version>`."""
+    async def run():
+        await wired.start()
+        host, cookie = await signed_in_on_the_tenant_host(wired)
+        headers = {"Content-Type": "application/json", "Origin": f"https://{host}"}
+        if sent is not None:
+            headers["X-Waku-Client"] = sent
+        await wired.send("POST", "/api/chat/stream", host=host, cookie=cookie,
+                         body=b'{"message": "hi"}', headers=headers)
+        await wired.stop()
+
+    asyncio.run(run())
+    got = {name.lower(): value for name, value in wired.container.headers[0].items()}
+    assert got.get("x-waku-client") == seen
+
+
 def test_a_stream_passes_through_unbuffered(wired):
     async def run():
         await wired.start()

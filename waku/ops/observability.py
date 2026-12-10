@@ -416,7 +416,9 @@ def _step(ev: dict, servers, provider: str, model: str) -> dict | None:
         return {**base, "call": ev.get("kind") or "loop", "model": call_model,
                 "in": int(usage.get("in") or 0), "out": int(usage.get("out") or 0),
                 "usd": round(float(usd), 6), "stop_reason": ev.get("stop_reason"),
-                "final_answer": ev.get("final_answer") is True}
+                "final_answer": ev.get("final_answer") is True,
+                # spec 039: the call's own time, which build_turn prefers
+                "duration_ms": ev.get("duration_ms") if isinstance(ev.get("duration_ms"), int) else None}
     if kind == "tool":
         info = describe(ev, servers)
         step = {**base, "kind": "memory" if info["source"] == "waku_memory" else "tool",
@@ -488,6 +490,33 @@ def _stored_scores(turn: dict, extra: list) -> list[dict]:
     return list(newest.values())
 
 
+def timing(events: list[dict]) -> dict | None:
+    """Where the turn's time went, from its `timing` line (spec 039,
+    waku/ops/turn_timing.py), as the page draws it: the first word, the
+    gate, each loop call's first token and length, each tool, and what came
+    after the answer. None for a turn traced before the line existed."""
+    ev = next((e for e in events if e.get("type") == "timing"), None)
+    if ev is None:
+        return None
+
+    def num(value):
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    calls = [c for c in ev.get("calls") or [] if isinstance(c, dict)]
+    tools = [t for t in ev.get("tools") or [] if isinstance(t, dict)]
+    return {"cold": ev.get("cold") is True, "process_age_ms": num(ev.get("process_age_ms")),
+            "first_word_ms": num(ev.get("first_word_ms")), "total_ms": num(ev.get("total_ms")),
+            "gate_ms": num(ev.get("gate_ms")),
+            "loops": [{"iteration": c.get("iteration"),
+                       "first_token_ms": num(c.get("time_to_first_token_ms")),
+                       "duration_ms": num(c.get("duration_ms"))}
+                      for c in calls if c.get("kind") in ("loop", "final")],
+            "tools": [{"tool": str(t.get("gen_ai.tool.name") or ""),
+                       "duration_ms": num(t.get("duration_ms"))} for t in tools],
+            "consolidation_ms": num(ev.get("consolidation_ms")),
+            "after_answer_ms": num(ev.get("after_answer_ms"))}
+
+
 def build_turn(turn: dict, servers=(), provider: str = "", model: str = "",
                scores: list | None = None, skills=None) -> dict:
     """A turn with its steps in order, its time, its dollars and its scores:
@@ -541,6 +570,7 @@ def build_turn(turn: dict, servers=(), provider: str = "", model: str = "",
         "tokens_in": sum(s.get("in") or 0 for s in steps if s["kind"] == "llm"),
         "tokens_out": sum(s.get("out") or 0 for s in steps if s["kind"] == "llm"),
         "graph": _graph(turn["events"]),
+        "timing": timing(turn["events"]),
         "hotspots": hot,
         "errors": turn_errors(steps),
         "steps": steps,

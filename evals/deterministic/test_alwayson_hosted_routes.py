@@ -23,7 +23,7 @@ from waku.alwayson import events, handover, outbox, runs, timers
 from waku.alwayson.worker import AlreadyRunning, ServeLock
 from waku.config import Settings
 from waku.db import connect
-from waku.ops import dashboard
+from waku.ops import browser_agent, dashboard
 
 EVENT = {"source": "slack", "external_id": "Ev0001", "session_id": "slack:C1:171.5",
          "payload": {"text": "remind the channel on Friday at 09:00",
@@ -55,6 +55,10 @@ def server(home):
 @pytest.fixture
 def hosted(monkeypatch):
     monkeypatch.setenv("WAKU_HOSTED", "1")
+    # A hosted main() starts the agent warm-up on a thread (spec 039 G1). Left
+    # running, it builds the real shared agent and sets the dashboard session
+    # after this test has ended, under another test's feet.
+    monkeypatch.setattr(browser_agent, "warm_up", lambda: None)
 
 
 def _call(port: int, method: str, path: str, body=None) -> tuple[int, dict]:

@@ -126,6 +126,31 @@ def get_agent():
     return _agent
 
 
+def warm_up() -> None:
+    """Build the shared agent now and run its Waku Memory warm-up search
+    (spec 039 G1), for a hosted container as it starts. A container starts
+    because someone is about to chat (POST /v1/warm, a sign-in or a turn),
+    so building the agent then costs nothing a person would not pay anyway,
+    and it connects the MCP servers before the first turn instead of during
+    it. The first search after Waku Memory has been idle took 3.1 to 4.6 s
+    on 2026-12-04, past the turn's wait; the warm-up pays that here.
+
+    The agent is built under `agent_lock`, the way a chat builds it; the
+    search runs after the lock is released, so a chat that arrives meanwhile
+    is not held behind it. Never raises: a failed warm-up leaves the first
+    chat to build the agent, as before."""
+    import logging
+
+    try:
+        with agent_lock:
+            agent = get_agent()
+        took = agent.warm_memory()
+        if took is not None:
+            print(f"Waku Memory warm-up search took {took:.2f}s", flush=True)
+    except (Exception, SystemExit):  # get_client raises SystemExit
+        logging.getLogger(__name__).exception("the agent warm-up failed")
+
+
 def maybe_rotate_session(agent) -> None:
     """A returning user should get a FRESH thread, not last week's. If the
     current session's newest message is older than WAKU_SESSION_IDLE_MINUTES

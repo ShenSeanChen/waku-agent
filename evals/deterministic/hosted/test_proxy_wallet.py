@@ -171,3 +171,51 @@ def test_a_charge_counts_against_the_cached_balance_until_a_read_includes_it():
     answers = _serve({("GET", "/agent-usage/balance"): balance,
                       ("POST", "/agent-usage"): charge}, test)
     assert answers == (375, 0, 0)
+
+
+def test_a_charge_names_the_app_only_when_it_is_well_formed(monkeypatch):
+    """Waku-memory spec 108: Waku Memory records the usage row's harness from
+    X-Waku-Client; a missing or malformed name sends no header at all."""
+    monkeypatch.setattr(wallet_module, "RETRY_DELAYS", ())
+    seen: dict[str, str | None] = {}
+
+    async def usage(request):
+        report = await request.json()
+        seen[report["turn_id"]] = request.headers.get("X-Waku-Client")
+        return web.json_response({"charged": 1})
+
+    async def test(wallet, clock):
+        wallet.charge(KEY, turn_id="ios", model="m", usd=0.01, client="waku-ios/1.2.2")
+        wallet.charge(KEY, turn_id="none", model="m", usd=0.01)
+        wallet.charge(KEY, turn_id="bad", model="m", usd=0.01, client="waku-ios/1\r\nX: y")
+        wallet.charge(KEY, turn_id="other", model="m", usd=0.01, client="curl/8.0")
+        while wallet._pending:
+            await asyncio.sleep(0.01)
+
+    _serve({("POST", "/agent-usage"): usage}, test)
+    assert seen == {"ios": "waku-ios/1.2.2", "none": None, "bad": None, "other": None}
+
+
+def test_a_charge_carries_the_chat_turn_only_when_well_formed(monkeypatch):
+    """Waku-memory spec 108: X-Waku-Turn lets Waku Memory count one chat
+    message once, however many model calls it made. turn_id in the body
+    stays the per-call idempotency key."""
+    monkeypatch.setattr(wallet_module, "RETRY_DELAYS", ())
+    seen: dict[str, str | None] = {}
+
+    async def usage(request):
+        report = await request.json()
+        seen[report["turn_id"]] = request.headers.get("X-Waku-Turn")
+        return web.json_response({"charged": 1})
+
+    async def test(wallet, clock):
+        wallet.charge(KEY, turn_id="a", model="m", usd=0.01, chat_turn="t_0123456789abcdef")
+        wallet.charge(KEY, turn_id="b", model="m", usd=0.01, chat_turn="t_0123456789abcdef")
+        wallet.charge(KEY, turn_id="none", model="m", usd=0.01)
+        wallet.charge(KEY, turn_id="bad", model="m", usd=0.01, chat_turn="t\r\nX: y")
+        while wallet._pending:
+            await asyncio.sleep(0.01)
+
+    _serve({("POST", "/agent-usage"): usage}, test)
+    assert seen == {"a": "t_0123456789abcdef", "b": "t_0123456789abcdef",
+                    "none": None, "bad": None}
