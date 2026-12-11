@@ -356,7 +356,10 @@ When a `waku_memory` MCP server is connected, `app.py` gives consolidation a
 `remember` callable, and consolidation sends every fact it keeps to Waku Memory
 with `memory.remember` (kind `fact`, or `reference` for company research),
 right after storing it locally (spec 006). Waku's MCP client names itself `waku-agent`, which Waku Memory labels
-as Origin `waku`. The summariser also keeps research findings
+as Origin `waku`. While a turn runs, its requests to Waku Memory (and to no
+other server) also carry the turn's channel as `X-Waku-Client`, e.g.
+`waku-slack/0.1.19`, when one is known (`models.turn_client`, waku-memory
+spec 117). The summariser also keeps research findings
 (companies, products, markets, prices, launches) and flags a batch that is
 company research. Facts from a flagged batch go to scope
 `project:Company brain`; all other facts go to scope `global`. The

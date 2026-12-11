@@ -76,6 +76,9 @@ class Wallet(Protocol):
     # A future that answers the credits the charge took, or None (turns.py).
     def charge(self, key: str, *, turn_id: str, model: str, usd: float,
                client: str = "", chat_turn: str = "") -> asyncio.Future | None: ...
+    # Waku-memory spec 117: tell Waku Memory a call was refused for credits.
+    # Fire and forget; a wallet without it reports nothing.
+    def refused(self, key: str, *, client: str = "") -> asyncio.Future | None: ...
 
 
 # What the person's Waku Memory balance says about a call (spec 004 D, spec 042).
@@ -333,6 +336,7 @@ class MeteringProxy:
         verdict = await wallet_verdict(self._wallet, key, at)
         self._turns.credits_state(tenant, turn, verdict.state)
         if verdict.kind == OUT_OF_CREDITS:
+            self._report_refusal(key, request)
             raise credits_used_up(verdict.notice)
         capped = verdict.kind == NO_BALANCE
         settled, reserved = self._ledger.spend(tenant, month)
@@ -349,6 +353,20 @@ class MeteringProxy:
             return await self._reserved_call(request, tenant, month, body, key, verdict, turn)
         finally:
             self._in_flight[tenant] -= 1
+
+    def _report_refusal(self, key: str, request: web.Request) -> None:
+        """Waku-memory spec 117: a call refused because the person's credits
+        are used up is reported to Waku Memory, with the app the turn came
+        from when it is well-formed. In the background, and nothing it does
+        can fail or delay the refusal. The dollar cap's refusal is not
+        reported: no balance was read, so Waku Memory did not say empty."""
+        report = getattr(self._wallet, "refused", None)
+        if not key or report is None:
+            return
+        try:
+            report(key, client=waku_client.client_name(request.headers.get(waku_client.HEADER)))
+        except Exception as exc:
+            _LOG.info("refusal report not sent: %s", exc)
 
     def _cap_reached(self, at: float) -> Refused:
         # With no balance to read, the plan is not known either. The dollar cap
@@ -389,7 +407,11 @@ class MeteringProxy:
             raise self._cap_reached(self._now())
         held = 0
         if verdict.kind == CREDITS_GOVERN:
-            held = await self._hold_credits(key, verdict.balance, worst)
+            try:
+                held = await self._hold_credits(key, verdict.balance, worst)
+            except Refused:
+                self._report_refusal(key, request)
+                raise
         self._ledger.reserve(tenant, month, worst)
 
         try:

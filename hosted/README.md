@@ -1131,6 +1131,14 @@ which holds the platform key and nothing else does:
   balance was read, so a turn of several calls cannot overspend a minute-old
   balance. A Pro person on an older Waku Memory without `allowed` is not
   checked this way, because that Waku Memory lets them go below zero.
+- **A refusal is reported.** Each call refused with `credits_used_up`,
+  by `allowed: false` or by a balance too small for the call, is reported
+  with `POST /agent-usage/refused`: no body, the person's own key, and the
+  turn's `X-Waku-Client` when it is well-formed (waku-memory spec 117).
+  Waku Memory answers 204 and records it. The report is sent once, in the
+  background, and is never retried; nothing it does can fail or delay the
+  refusal. The $1 cap's refusal is not reported, because no balance said the
+  credits were empty (`hosted/proxy/wallet.py`).
 - **What a turn cost.** Each model call from a container carries
   `X-Waku-Turn: <turn_id>`, which the proxy reads and never forwards to
   Anthropic. For one hour, in memory, the proxy keeps each turn's settled
@@ -1146,10 +1154,15 @@ which holds the platform key and nothing else does:
   waku.one send `X-Waku-Client: waku-ios/1.2.2` (waku-memory spec 108). The
   gateway passes it to the container, the container puts it on that turn's
   model calls, and the proxy adds it to the `POST /agent-usage` charge, where
-  Waku Memory records it as the usage row's harness. Each hop keeps it only
-  when it matches `waku-(ios|android|web)/<version>` and drops it otherwise,
-  and nothing uses it except that label (`hosted/core/client.py`). It never
-  reaches Anthropic.
+  Waku Memory records it as the usage row's harness. The container also
+  sends it on that turn's requests to Waku Memory's MCP endpoint, which
+  records it as the call's channel (spec 117). Two names come from the agent
+  itself: the chat waku.one frames (`/embed/chat`) sends
+  `waku-web/<agent version>`, and a turn the always-on worker runs for a
+  Slack message is `waku-slack/<agent version>`. Each hop keeps it only
+  when it matches `waku-(ios|android|web|slack|watch)/<version>` and drops it
+  otherwise, and nothing uses it except that label (`hosted/core/client.py`).
+  It never reaches Anthropic.
 - **Which chat message a charge belongs to.** One message makes several model
   calls, and each is charged on its own with a fresh `turn_id`, the
   idempotency key. The proxy also sends the container's `X-Waku-Turn` on each
