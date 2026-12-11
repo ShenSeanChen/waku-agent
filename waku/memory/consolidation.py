@@ -253,7 +253,7 @@ def kept_if_due(
     except Exception:
         return []  # never lose the log — it stays unconsolidated for next time
 
-    proposed = [f for f in distilled.get("facts", [])
+    proposed = [f for f in (distilled.get("facts") or [])
                 if isinstance(f, dict) and f.get("subject") and f.get("content")]
     # Spec 005: Jev drops what no later answer would need. Off by default, and
     # it fails open, so without WAKU_SLOT_GATE=jev every proposed fact is kept.
