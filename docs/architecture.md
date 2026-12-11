@@ -659,6 +659,8 @@ shows those instead. A proxy that does not know the turn leaves the estimate.
 - **The gate before retrieval** (not retrieval on every turn): a cheap-model judge
   answers "does this message need the user's memory?" — saves latency and, more
   importantly, keeps irrelevant memories from biasing answers.
+  When both SQLite memory tables are empty and all memory search is local,
+  Waku skips the judge's model call.
 - **Consolidation is batched** ("after N chats"), asynchronous to the reply path,
   and loss-safe: if the summarizer fails, the chat log stays unconsolidated.
 - **Deterministic evals and judge evals never mix.** One is a unit test, the other

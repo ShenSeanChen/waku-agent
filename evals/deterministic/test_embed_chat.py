@@ -1001,7 +1001,6 @@ def test_the_stream_says_thinking_before_the_first_model_call_and_names_each_too
     from evals.helpers import response, text_block, tool_block
 
     home.client = ScriptedClient([
-        response([text_block('{"retrieve": false, "query": "", "reason": "t"}')]),
         response([tool_block("save_note", {"subject": "Emily", "content": "designer"}, "tu_9")],
                  "tool_use"),
         response([text_block("Saved.")]),

@@ -85,6 +85,7 @@ class Memory:
         # message, or "" when it said the message needs no memory. app.py
         # searches Waku Memory with it before the model's first call.
         self.gate_query = ""
+        self.has_remote_search = False
 
     @staticmethod
     def _make_fact_store(conn, settings):
@@ -119,12 +120,26 @@ class Memory:
         return SqliteEpisodeStore(conn)
 
     # ---- retrieval (gated — see retrieval_gate.py for why)
+    def _local_memory_is_empty(self) -> bool:
+        if (self.has_remote_search
+                or not isinstance(self.facts, SqliteFactStore)
+                or not isinstance(self.episodes, SqliteEpisodeStore)
+                or self.facts.conn is not self.conn
+                or self.episodes.conn is not self.conn):
+            return False
+        return not self.conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM facts) OR EXISTS (SELECT 1 FROM episodes)"
+        ).fetchone()[0]
+
     def gated_retrieve(self, message: str, notify=None) -> str:
-        # Spec 011 A2: with a notify, the gate's model call is counted too.
-        client = metered(self.client, "gate", notify) if notify else self.client
-        retrieve, query, reason = retrieval_gate.should_retrieve(
-            client, self.settings.small_model, message
-        )
+        if self._local_memory_is_empty():
+            retrieve, query, reason = False, "", "No saved memories."
+        else:
+            # Spec 011 A2: with a notify, the gate's model call is counted too.
+            client = metered(self.client, "gate", notify) if notify else self.client
+            retrieve, query, reason = retrieval_gate.should_retrieve(
+                client, self.settings.small_model, message
+            )
         # A gate that answers retrieve with no query searches for the message.
         self.gate_query = (query or message) if retrieve else ""
         if notify:

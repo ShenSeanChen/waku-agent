@@ -2,9 +2,8 @@
 
 SCRIPTED-RESPONSE ORDER, read this before adding cases: with graph_workflows
 ON, the FIRST scripted response is the triage classifier. A quick turn then
-consumes one quick-reply response. A full turn consumes the retrieval gate
-next, THEN the loop's responses — i.e. everything test_tool_trigger.py taught
-you, shifted one response later.
+consumes one quick-reply response. A full turn on an empty home consumes
+the loop's responses next. A full turn with saved memories runs the gate first.
 """
 
 from __future__ import annotations
@@ -60,9 +59,8 @@ def test_todays_events_reads_the_ics(tmp_path):
 
 
 def test_flag_off_is_byte_for_byte_the_old_world(tmp_path):
-    gate = response([text_block('{"retrieve": false, "query": "", "reason": "test"}')])
     app = make_waku(tmp_path / "home",
-                    client=ScriptedClient([gate, response([text_block("Hi!")])]),
+                    client=ScriptedClient([response([text_block("Hi!")])]),
                     graph_workflows=False)
     events = []
     result = app.respond("hello", observer=lambda k, ev: events.append(k))
@@ -107,6 +105,7 @@ def test_full_turn_runs_the_real_loop_with_both_funnel_stages(tmp_path):
     ]
     app = make_waku(tmp_path / "home", client=ScriptedClient(script),
                     graph_workflows=True)
+    app.memory.episodes.add("Alex planned a demo.", happened_at="2026-01-01")
     events: list[str] = []
     result = app.respond("swim saturday 9am", observer=lambda k, ev: events.append(k))
 
@@ -123,7 +122,6 @@ def test_full_turn_runs_the_real_loop_with_both_funnel_stages(tmp_path):
 def test_broken_classifier_fails_open_to_the_full_loop(tmp_path):
     script = [
         response([text_block("not json — classifier had a bad day")]),               # triage
-        response([text_block('{"retrieve": false, "query": "", "reason": "n"}')]),   # gate
         response([text_block("Still here.")]),                                        # loop
     ]
     app = make_waku(tmp_path / "home", client=ScriptedClient(script),
@@ -139,7 +137,6 @@ def test_broken_graph_engine_fails_open_to_the_plain_loop(tmp_path, monkeypatch)
         raise RuntimeError("graph machinery on fire")
     monkeypatch.setattr(triage, "build_triage_graph", explode)
     script = [
-        response([text_block('{"retrieve": false, "query": "", "reason": "n"}')]),   # gate
         response([text_block("Saved by the loop.")]),
     ]
     app = make_waku(tmp_path / "home", client=ScriptedClient(script),

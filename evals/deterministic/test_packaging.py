@@ -114,11 +114,8 @@ def test_a_scripted_turn_ignores_the_graph_flag(tmp_path, monkeypatch):
         pytest.skip("graph workflows not built on this branch")
 
     monkeypatch.setenv("WAKU_GRAPH_WORKFLOWS", "1")
-    # Exactly two responses: the retrieval gate, then the answer. That count IS
-    # the assertion — a triage graph would spend a third on classification and
-    # this client would raise IndexError instead of answering.
-    gate = response([text_block('{"retrieve": false, "reason": "greeting"}')])
-    app = make_waku(tmp_path / "home",
-                    client=ScriptedClient([gate, response([text_block("hi")])]))
+    # An empty home needs one model response. A triage call would consume it
+    # before the loop could answer.
+    app = make_waku(tmp_path / "home", client=ScriptedClient([response([text_block("hi")])]))
     assert app.settings.graph_workflows is False
     assert app.respond("hello").reply == "hi"
