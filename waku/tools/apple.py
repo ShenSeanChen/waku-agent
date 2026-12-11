@@ -26,7 +26,6 @@ gets a timeout that reflects reality instead of a misleading "timed out" string.
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import sys
 import time
@@ -121,19 +120,23 @@ def probe_apple_tools() -> None:
         raise RuntimeError("Apple Tools probe failed: " + "; ".join(failures))
 
 
+# How a script hands Python a date: ISO 8601, '2026-12-09T13:00:00', the same
+# on every Mac. `as string` is not the same: it writes the date in the Mac's
+# region format, 'Wednesday, 9. December 2026 at 1:00:00 PM' on an English Mac
+# set to Germany and '2026年12月9日 水曜日 13:00:00' on a Japanese one. On
+# 2026-11-30 the calendar read `as string` and parsed only the US format, so a
+# Mac in any other region dropped every event and answered "No events".
+AS_ISO = "as «class isot» as string"
+
+
 def _parse_applescript_date(raw: str) -> datetime | None:
-    """AppleScript renders dates as 'Thursday, July 30, 2026 at 1:00:00 PM' (with
-    a locale-dependent prefix we ignore). Returns None rather than raising: one
-    unparseable row must not lose the whole calendar."""
-    m = re.search(r"([A-Z][a-z]+ \d{1,2}, \d{4}) at (\d{1,2}:\d{2}:\d{2}\s*[AP]M)", raw)
-    if not m:
-        return None
+    """A date a script returned with AS_ISO. Returns None rather than raising:
+    one unparseable row must not lose the whole calendar."""
     try:
-        # Naive on purpose: Calendar.app renders wall-clock local time with no
+        # Naive on purpose: Calendar.app gives wall-clock local time with no
         # offset, and every comparison below is against local `now`. Attaching a
         # tz here would invent information AppleScript never gave us.
-        return datetime.strptime(  # noqa: DTZ007
-            f"{m.group(1)} {m.group(2).replace(chr(8239), ' ')}", "%B %d, %Y %I:%M:%S %p")
+        return datetime.fromisoformat(raw.strip())
     except ValueError:
         return None
 
@@ -182,7 +185,7 @@ def read_apple_calendar(days_ahead: int = 7) -> str:
       set _su to summary of every event
       set _st to start date of every event
       repeat with i from 1 to (count of _su)
-        set out to out & "{c}" & "\\t" & (item i of _su) & "\\t" & ((item i of _st) as string) & linefeed
+        set out to out & "{c}" & "\\t" & (item i of _su) & "\\t" & ((item i of _st) {AS_ISO}) & linefeed
       end repeat
     end tell
   end try''' for c in cals)
