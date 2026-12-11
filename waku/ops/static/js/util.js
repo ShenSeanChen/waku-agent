@@ -13,6 +13,16 @@
 const esc = s => (s??"").toString().replace(/[&<>"']/g,
   c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
+// Translation lookup populated by lang.js. English stays the zero-cost default,
+// and node-only evals that load util.js without lang.js fall through unchanged.
+let _LANG_DICT = {};
+function tr(text, vars){
+  const key = String(text ?? "");
+  const raw = Object.prototype.hasOwnProperty.call(_LANG_DICT, key) ? _LANG_DICT[key] : key;
+  if (!vars) return raw;
+  return String(raw).replace(/\{(\w+)\}/g, (_, k) => vars[k] !== undefined ? String(vars[k]) : "{" + k + "}");
+}
+
 // --- tiny markdown renderer for chat replies (no dependency, XSS-safe: we
 // escape first, then apply a small set of transforms the LLM actually uses:
 // bold/italic/code, links, ordered/unordered lists, and tables).
@@ -86,7 +96,7 @@ function copyCode(btn){
   const code = btn.closest(".mdcode").querySelector("pre code");
   navigator.clipboard.writeText(code.textContent).then(() => {
     const orig = btn.textContent;
-    btn.textContent = "Copied!"; btn.classList.add("copied");
+    btn.textContent = tr("Copied!"); btn.classList.add("copied");
     setTimeout(() => { btn.textContent = orig; btn.classList.remove("copied"); }, 2000);
   });
 }
@@ -94,7 +104,7 @@ function copyMsg(btn){
   const text = btn.getAttribute("data-text") || "";
   navigator.clipboard.writeText(text).then(() => {
     const orig = btn.textContent;
-    btn.textContent = "Copied!"; btn.classList.add("copied");
+    btn.textContent = tr("Copied!"); btn.classList.add("copied");
     setTimeout(() => { btn.textContent = orig; btn.classList.remove("copied"); }, 2000);
   });
 }
@@ -136,7 +146,7 @@ const gwTags = s => (s.sources||[]).map(src =>
 
 // "12 msg · 2026-07-26 21:56" — a session's size and when it last moved.
 const sessionMeta = s =>
-  `${s.messages} msg · ${esc((s.last_at||"").slice(0,16).replace("T"," "))}`;
+  `${tr("{n} msg", {n: s.messages})} · ${esc((s.last_at||"").slice(0,16).replace("T"," "))}`;
 
 // One tool in a stage strip. Shared by the chat dock's harness strip
 // (render.js) and the arena's per-card strip (compare.js) — those two strips
@@ -145,7 +155,7 @@ const sessionMeta = s =>
 // call appears to be two different things.
 // Tool names run long (waku_memory_memory_search), and in a narrow chat dock the
 // badge is cut to fit, so the full name rides along as the hover title.
-const toolChip = name => uiBadge("tool · " + esc(name), "ok", "tool · " + name);
+const toolChip = name => uiBadge(tr("tool") + " · " + esc(name), "ok", tr("tool") + " · " + name);
 
 // --- data-slot: how Waku Memory's controls.css finds a control.
 //

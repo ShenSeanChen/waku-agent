@@ -1506,7 +1506,8 @@ def embed_page(header: str | None, theme: str | None = None) -> bytes:
 # Content types for /static/. .woff2 is here because the dashboard serves its
 # own fonts (static/design/fonts.css) instead of fetching them.
 STATIC_TYPES = {".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml",
-                ".html": "text/html; charset=utf-8", ".woff2": "font/woff2"}
+                ".html": "text/html; charset=utf-8", ".woff2": "font/woff2",
+                ".json": "application/json; charset=utf-8"}
 
 
 class Handler(BaseHTTPRequestHandler):
