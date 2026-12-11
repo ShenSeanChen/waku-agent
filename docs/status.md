@@ -15,9 +15,9 @@ The four pillars run: the loop, memory (semantic + episodic + procedural with
 a retrieval gate), tools, and both eval tiers. `waku`, `waku dashboard`,
 `waku voice`, `waku telegram`, `waku discord`, `waku brief` and
 `waku connect google` all start. Plugins install from a marketplace, and
-their `mcp_tool` hooks run at SessionStart, UserPromptSubmit, PreToolUse and
-Stop (spec 021). `command` hooks, which run a program on this machine, are
-not built.
+their `mcp_tool` hooks run at SessionStart, UserPromptSubmit, PreToolUse and Stop (spec 021).
+`command` hooks, which run a program on this machine, are not built. `read_pdf` reads a local
+PDF a few pages at a time behind `WAKU_PDF_TOOLS=1` and the `[pdf]` extra.
 
 `waku serve` starts (spec 023). It stores each Telegram
 message, Slack @mention and GitHub issue or mention as a row in `state.db`,
