@@ -43,10 +43,10 @@ def make_tool(home: Path) -> Tool:
                         f"owner is reached. Set it in .env to {_FORMS}.")
             address = owners[0]
         else:
-            address = outbox.parse_address(to)
+            address = outbox.resolve_address(to, home)
             if address is None:
                 return (f"Not sent: Waku has no address for '{to}'. A message can go to "
-                        f"'owner', or to {_FORMS}.")
+                        f"'owner', a contact in contacts.json, or {_FORMS}.")
             approved = run is not None and run.approved_key is not None
             asks = approvals.mode("send_message", {"to": to, "body": body},
                                   run.address if run else None) == approvals.ASK
@@ -77,14 +77,14 @@ def make_tool(home: Path) -> Tool:
     return Tool(
         name="send_message",
         description=(
-            "Send a message to the owner or to an address. "
-            "`to` is 'owner', or an address: " + _FORMS + ". Use when the user asks you to "
-            "message, tell, or remind someone."
+            "Send a message to the owner, a contact in contacts.json, or an address. "
+            "`to` is 'owner', a contact name, or an address: " + _FORMS + ". Use when "
+            "the user asks you to message, tell, or remind someone."
         ),
         input_schema={
             "type": "object",
             "properties": {
-                "to": {"type": "string", "description": "'owner', or an address"},
+                "to": {"type": "string", "description": "'owner', a contact name, or an address"},
                 "body": {"type": "string", "description": "The message text"},
             },
             "required": ["to", "body"],
