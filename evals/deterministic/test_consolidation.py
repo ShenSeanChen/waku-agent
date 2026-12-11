@@ -166,6 +166,25 @@ def test_a_conversation_worth_no_facts_still_marks_the_log_done(memory):
     assert unconsolidated(memory.conn) == 0
 
 
+@pytest.mark.parametrize("facts_value", [None, ""])
+def test_a_present_but_unusable_facts_field_is_not_a_crash(memory, facts_value):
+    """A model can write `"facts": null` (or `""`) instead of `[]` when it
+    finds nothing worth keeping — JSON has no type guard. `dict.get(key, [])`
+    only defaults when the key is ABSENT, so a present-but-null facts field
+    used to reach `for f in None` and raise TypeError *outside* the summarizer's
+    try/except. That crashed `maybe_consolidate` at turn end and left the whole
+    batch unconsolidated, so the same rows were re-summarised forever.
+
+    An unusable facts field is the same outcome as an empty one: nothing to
+    store, log marked done. The episode (when present) must still be saved."""
+    add_exchanges(memory.conn, 3)
+    distilled = json.dumps({"facts": facts_value, "episode": "Talked about the weather."})
+    assert run(memory, [response([text_block(distilled)])]) == 0
+    assert unconsolidated(memory.conn) == 0, "the batch must still be marked consolidated"
+    episodes = memory.conn.execute("SELECT summary FROM episodes").fetchall()
+    assert [e["summary"] for e in episodes] == ["Talked about the weather."]
+
+
 # ---------- bookkeeping: the expensive mistakes
 
 
