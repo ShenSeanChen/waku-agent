@@ -13,7 +13,15 @@ ever read or charge that person (waku-memory spec 040 D1):
            (`charged`), or None when that is not known; the turn receipt
            adds them up (turns.py).
 
-Neither ever blocks or fails a model call. An unreachable Waku Memory leaves
+And one report, made the same way (waku-memory spec 117):
+
+  refused  POST <api>/agent-usage/refused, no body, when the proxy refuses a
+           call because the person's credits are used up. Waku Memory answers
+           204 and records the refusal. Sent once, in the background, never
+           retried: a lost report costs one row on an admin chart, and a
+           retried one could count one refusal twice.
+
+None of them ever blocks or fails a model call. An unreachable Waku Memory leaves
 the $1 cap as the only limit, which is where the free tier started.
 
 A cached balance goes stale the moment this proxy charges the person, and a
@@ -34,7 +42,12 @@ from dataclasses import dataclass
 import aiohttp
 
 from hosted import log
+from hosted.core.client import HEADER, client_name
 from hosted.proxy import credits
+from hosted.proxy.turns import turn_id
+
+# The chat turn a model call belongs to, as the container sent it (app.py).
+CHAT_TURN_HEADER = "X-Waku-Turn"
 
 _LOG = log.get(__name__)
 BALANCE_CACHE_SECONDS = 60.0
@@ -116,16 +129,39 @@ class WakuMemoryWallet:
         held = sum(sent.credits for sent in self._sent.get(key, []))
         return dataclasses.replace(balance, charged_since=held)
 
-    def charge(self, key: str, *, turn_id: str, model: str, usd: float) -> asyncio.Task:
+    def charge(self, key: str, *, turn_id: str, model: str, usd: float,
+               client: str = "", chat_turn: str = "") -> asyncio.Task:
         # Counted against the balance from this moment, before the POST has
         # even started, so the person's next call cannot spend these credits.
         sent = _Sent(credits.to_credits(usd))
         self._sent.setdefault(key, []).append(sent)
         task = asyncio.get_running_loop().create_task(
-            self._charge(key, {"turn_id": turn_id, "model": model, "usd": round(usd, 6)}, sent))
+            self._charge(key, {"turn_id": turn_id, "model": model, "usd": round(usd, 6)}, sent,
+                         client_name(client), chat_turn))
         self._pending.add(task)
         task.add_done_callback(self._pending.discard)
         return task
+
+    def refused(self, key: str, *, client: str = "") -> asyncio.Task:
+        """Tell Waku Memory the person was refused for credits, in the
+        background. The refusal the person gets never waits for this."""
+        task = asyncio.get_running_loop().create_task(self._refused(key, client_name(client)))
+        self._pending.add(task)
+        task.add_done_callback(self._pending.discard)
+        return task
+
+    async def _refused(self, key: str, client: str) -> None:
+        headers = {"Authorization": f"Bearer {key}"}
+        if client:
+            headers[HEADER] = client
+        try:
+            async with self._session.post(
+                    f"{self._api}/agent-usage/refused", headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=TIMEOUT_SECONDS)) as response:
+                if response.status >= 300:
+                    _LOG.info("refusal report answered %s", response.status)
+        except Exception as exc:   # a report never fails anything
+            _LOG.info("refusal report failed: %s", exc)
 
     def _forget(self, key: str, sent: _Sent) -> None:
         """A charge Waku Memory never took holds no credits."""
@@ -133,14 +169,24 @@ class WakuMemoryWallet:
         if sent in charges:
             charges.remove(sent)
 
-    async def _charge(self, key: str, report: dict, sent: _Sent) -> int | None:
+    async def _charge(self, key: str, report: dict, sent: _Sent,
+                      client: str = "", chat_turn: str = "") -> int | None:
+        headers = {"Authorization": f"Bearer {key}"}
+        if client:
+            # Waku Memory records the usage row's harness from it (spec 108).
+            headers[HEADER] = client
+        if turn_id(chat_turn):
+            # The person's chat turn, so the admin counts messages, not the
+            # several model calls one message makes. turn_id above stays the
+            # per-call idempotency key. An old Waku Memory ignores the header.
+            headers[CHAT_TURN_HEADER] = chat_turn
         for attempt, delay in enumerate((0.0, *RETRY_DELAYS)):
             if delay:
                 await asyncio.sleep(delay)
             try:
                 async with self._session.post(
                         f"{self._api}/agent-usage", json=report,
-                        headers={"Authorization": f"Bearer {key}"},
+                        headers=headers,
                         timeout=aiohttp.ClientTimeout(total=TIMEOUT_SECONDS)) as response:
                     if response.status == 200:
                         sent.landed_at = self._now()

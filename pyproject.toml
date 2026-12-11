@@ -187,7 +187,7 @@ exclude = [
     # "/lab/**", not the bare "lab" this used to say: hatchling merges
     # .gitignore's patterns with this list into one ordered pathspec, and
     # .gitignore's own negated lines for lab/'s committed board diagrams
-    # (`!lab/kimi-k3/**/*.excalidraw`, `!lab/pi-agent/**/*.excalidraw`)
+    # (`!lab/pi-agent/**/*.excalidraw`)
     # survived a bare "lab" -- only a pattern naming the directory's
     # CONTENTS reliably re-excludes what an earlier negation un-ignored.
     # test_hosted_and_lab_never_ship_in_the_wheel_or_sdist caught this by

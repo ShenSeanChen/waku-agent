@@ -37,7 +37,42 @@ fixed sections, in this order and no other:
 4. **Merge / modify / close, and why**: one recommendation, then stop
 
 **After each item, stop and wait for Sean's call on that one item.** Never
-batch, and never carry one yes forward to the next. Approving a plan is not
+carry one yes forward to the next.
+
+### Route each PR before reviewing it
+
+Sean decided on 2026-12-10 to run the queue the way Hermes Agent does. Before
+the four sections, put each PR on one of four routes:
+
+| PR | Route |
+|---|---|
+| a focused contributor's PR, or any change to code | the four sections, one at a time, Sean's yes per PR |
+| docs only, verified against the code, CI green | **the docs batch**: one table of every such PR, and Sean's one yes merges the whole table. Code never goes in it |
+| a real fix from a drive-by account, needing a change | **salvage** it (below) |
+| low value, a duplicate, or wrong | close it kindly. Show Sean the closing reply first |
+
+A focused contributor sends several PRs to this repo or a few repos. A
+drive-by account sends dozens of small PRs across many repos in a month: check
+with `gh api -X GET search/issues -f q="author:<login> type:pr created:>YYYY-MM-DD"`.
+Rank focused contributors and changes on the main axis (channels, memory,
+always-on) ahead of drive-by PRs.
+
+### Salvage: finish a PR and keep the author's credit
+
+When a PR fixes a real problem but needs a change, finish it so that the
+author stays the commit's author and appears in the contributor list:
+
+1. If the PR allows maintainer edits (`gh pr view <N> --json maintainerCanModify`),
+   push the change to the author's branch and squash-merge their PR. GitHub
+   makes the PR's author the author of the squashed commit.
+2. Otherwise open a maintainer PR titled `<subject> (salvage #<N>)` that keeps
+   the author's commit with `git cherry-pick`, add our change as a second
+   commit, and merge it with a rebase merge so their commit survives as theirs.
+   A `Co-authored-by:` trailer alone may not add them to the contributor list.
+3. Close the original PR with one line: what landed, where, and thanks. Merges
+   and salvages still need Sean's yes, like any merge.
+
+Never fold someone's fix silently into a later, unrelated change. Approving a plan is not
 approval to merge anything. Test in throwaway worktrees with the `pr-worktree`
 skill, never `gh pr checkout`. Frontend and TUI diffs are **Sean's to test**:
 stand them up on port 7778 so the live 7777 is untouched, hand him the URL,
@@ -69,7 +104,7 @@ closed, because reviews are where these tasks turn up.
   works (tests pass, or it is verified live), commit it and get it onto GitHub
   before moving on. Never end a turn or a session with working changes left
   uncommitted: uncommitted work has been lost to branch switches before. Use
-  the `/ship` skill, and commit each milestone as its own logical commit.
+  the `/waku-ship` skill, and commit each milestone as its own logical commit.
 
 ## Releases: PyPI must never lag `main`
 

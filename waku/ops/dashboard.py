@@ -47,7 +47,7 @@ from waku.integrations import (
 )
 from waku.key_locations import model_key_locations
 from waku.loop.agent import credits_notice, error_text
-from waku.loop.models import models_for
+from waku.loop.models import CLIENT_HEADER, models_for, turn_client
 from waku.memory import tool_note
 from waku.memory_choice import card as memory_choice_card
 from waku.ops import browser_agent, commands, compare_history
@@ -109,7 +109,7 @@ def chat(message: str) -> dict:
     return final
 
 
-def chat_stream(message: str, emit) -> None:
+def chat_stream(message: str, emit, client: str = "") -> None:
     """Run one turn, calling emit(kind, event) for every harness event AS it
     happens — gate decision, tool calls, and the reply text token by token —
     so the browser can show thinking stream in (like the CLI/voice do). Ends
@@ -143,7 +143,11 @@ def chat_stream(message: str, emit) -> None:
         agent = get_agent()
         maybe_rotate_session(agent)
         start = datetime.now(UTC)
-        result = agent.respond(message, observer=observer, source="dashboard", stream=True)
+        # The app this turn came from rides on every model call to the
+        # waku-platform proxy (waku-memory spec 108) and on every request to
+        # Waku Memory's MCP endpoint (spec 117), for attribution only.
+        with turn_client(agent, client):
+            result = agent.respond(message, observer=observer, source="dashboard", stream=True)
         latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
 
     gate = next((e for e in events if e["kind"] == "gate"), None)
@@ -1481,10 +1485,21 @@ def embed_theme(query: str) -> str | None:
     return given[0] if len(given) == 1 and given[0] in EMBED_THEMES else None
 
 
+# The channel the embedded chat names itself as (waku-memory spec 117). Only
+# waku.one may frame /embed/chat, so a turn sent from this page is the web
+# console's. The version is this agent's: the page is served by the agent,
+# and the web console has no version of its own that the page could know.
+def embed_client() -> str:
+    from waku import __version__
+
+    return f"waku-web/{__version__}"
+
+
 def embed_page(header: str | None, theme: str | None = None) -> bytes:
     page = (STATIC / "embed.html").read_text(encoding="utf-8")
     attr = f' data-theme="{theme}"' if theme in EMBED_THEMES else ""
     return (page.replace("@@EMBED_ORIGINS@@", html.escape(" ".join(embed_origins(header))))
+                .replace("@@WAKU_CLIENT@@", html.escape(embed_client()))
                 .replace("<html@@THEME@@>", f"<html{attr}>")).encode("utf-8")
 
 
@@ -1823,7 +1838,8 @@ class Handler(BaseHTTPRequestHandler):
                 emit("done", {"error": "empty message"})
                 return
             try:
-                chat_stream(message, emit)
+                chat_stream(message, emit,
+                            client=self.headers.get(CLIENT_HEADER, ""))
             except Exception as exc:  # surface as a terminal event, don't 500
                 emit("done", failure_event(exc))
             return
@@ -2103,6 +2119,12 @@ def main() -> None:
             threading.Thread(target=_connectors.check_sign_ins,
                              args=(load_settings().home,), daemon=True,
                              name="sign-in-check").start()
+        else:
+            # Spec 039 G1: a hosted container builds its agent and warms
+            # Waku Memory's search as it starts, so the first turn's search
+            # before the loop is not the slow first one.
+            threading.Thread(target=browser_agent.warm_up, daemon=True,
+                             name="agent-warm-up").start()
         print(f"Waku dashboard → http://localhost:{port}  (Ctrl-C to stop)")
         try:
             server.serve_forever()

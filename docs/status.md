@@ -5,7 +5,7 @@
 
 Read this before opening a PR or filing an issue: most of what is already known-broken is below, and half of it already has a fix in flight.
 
-**Last updated:** 2026-11-26
+**Last updated:** 2026-12-08
 
 ---
 
@@ -47,7 +47,7 @@ evals that skip without one. CI runs the offline tier on every PR along with
 ruff, the skills validator, and a check that `.env.example` still matches the
 integrations registry.
 
-**0.1.8 is on PyPI and on GitHub Releases.** Pushing a `v*` tag publishes to
+**0.1.19 is on PyPI and on GitHub Releases.** Pushing a `v*` tag publishes to
 both, so the repo's "Latest" release always matches `pip install waku-agent`.
 
 **The dashboard uses the Waku Memory design system**, and `test_design_system.py` keeps it from drifting. See [context/design-system.md](context/design-system.md).
@@ -60,9 +60,8 @@ Nothing here is a surprise. If you hit one of these, the issue exists.
 
 | What | Where | Fix in flight |
 |---|---|---|
-| The model picker offers OpenAI models that 404 on use | #137 | #178 |
-| GPT-5.6 tool calls fail on Chat Completions | — | #146 |
-| OpenCode Zen fails with a rate-limit error | #112 | #113 |
+| The model picker offers OpenAI models that 404 on use | #137 | — |
+| OpenCode Zen fails with a rate-limit error | #112 | — |
 | `send_message` has no address book, so "message Alex" is refused: it takes `owner` or an address. In `waku` and `waku dashboard` it reaches only the owner and refuses anyone else, because only `waku serve` can ask for a yes | — | — |
 | A message `send_message` queues waits until `waku serve` runs, or the dashboard on your own machine, which starts the same worker, timers and dispatcher unless `WAKU_DASHBOARD_SERVE=0`; `waku` in the terminal does not send it | — | — |
 | `waku serve` can deliver a chat reply twice when it dies after the channel accepted the reply and before the row is marked `sent` | — | — |

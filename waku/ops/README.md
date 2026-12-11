@@ -2,9 +2,10 @@
 
 Everything here answers one of two questions: **what did the agent just do?**
 (tracing, the dashboard) and **is it any good?** (arena, judge, scoring, the
-release gate). Nothing here is part of the agent loop — you can delete this
-whole directory and waku still runs. That's deliberate: ops observes, it never
-participates.
+release gate). The loop in `waku/loop/` imports nothing from here, and a test
+keeps it so: ops observes, it never decides. `waku/app.py` does import it, for
+the tracer and the receipt at the end of each turn, and the dashboard lives
+here, so waku does not run without this directory.
 
 `static/` has its own map — see [static/README.md](static/README.md) for the
 frontend.

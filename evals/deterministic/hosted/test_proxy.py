@@ -125,7 +125,7 @@ class Rig:
         await self.runner.cleanup()
 
     async def call(self, body: dict | None = None, *, token=TOKEN, path="/v1/messages",
-                   method="POST"):
+                   method="POST", headers: dict | None = None):
         body = body if body is not None else {
             "model": SONNET, "max_tokens": 1000,
             "messages": [{"role": "user", "content": "hi"}]}
@@ -133,7 +133,7 @@ class Rig:
                 method, self.base + path, data=json.dumps(body),
                 headers={"x-api-key": token, "anthropic-version": "2023-06-01",
                          "content-type": "application/json",
-                         "anthropic-beta": "smuggled"}) as response:
+                         "anthropic-beta": "smuggled", **(headers or {})}) as response:
             return response.status, await response.read()
 
 
@@ -362,14 +362,22 @@ class FakeWallet:
         self.plan, self.left, self.raises = plan, left, raises
         self.allowed, self.notice = allowed, notice
         self.charges: list[tuple[str, str, float]] = []
+        self.clients: list[str] = []
+        self.chat_turns: list[str] = []
+        self.refusals: list[tuple[str, str]] = []
 
     async def balance(self, key):
         if self.raises:
             raise OSError("api.waku.one unreachable")
         return Balance(self.plan, self.left, allowed=self.allowed, notice=self.notice)
 
-    def charge(self, key, *, turn_id, model, usd):
+    def charge(self, key, *, turn_id, model, usd, client="", chat_turn=""):
         self.charges.append((key, model, usd))
+        self.clients.append(client)
+        self.chat_turns.append(chat_turn)
+
+    def refused(self, key, *, client=""):
+        self.refusals.append((key, client))
 
 
 class WalletRig(Rig):
@@ -390,6 +398,53 @@ def test_a_settled_call_is_charged_to_the_persons_credits(tmp_path):
 
     assert _run(go()) == 200
     assert wallet.charges == [(MEMORY_KEY, SONNET, pytest.approx(prices.cost(SONNET, USAGE)))]
+
+
+@pytest.mark.parametrize(("sent", "charged_as"), [
+    ({"X-Waku-Client": "waku-ios/1.2.2"}, "waku-ios/1.2.2"),
+    ({"X-Waku-Client": "waku-slack/0.1.19"}, "waku-slack/0.1.19"),
+    ({}, ""),
+    ({"X-Waku-Client": "evil-bot/1.0"}, ""),
+    ({"X-Waku-Client": "waku-ios/" + "9" * 41}, ""),
+    ({"X-Waku-Client": "waku-ios/1.2 bad"}, ""),
+])
+def test_the_app_a_call_came_from_reaches_the_charge_only_when_well_formed(
+        tmp_path, sent, charged_as):
+    """Waku-memory spec 108: the charge names the app, for attribution only,
+    and the header never reaches Anthropic."""
+    wallet = FakeWallet()
+
+    async def go():
+        async with WalletRig(tmp_path, FakeUpstream(), wallet) as rig:
+            status = (await rig.call(headers=sent))[0]
+            return status, rig.upstream.headers
+
+    status, upstream_headers = _run(go())
+    assert status == 200
+    assert wallet.clients == [charged_as]
+    assert all("x-waku-client" not in {k.lower() for k in h} for h in upstream_headers)
+
+
+@pytest.mark.parametrize(("sent", "charged_as"), [
+    ({"X-Waku-Turn": "t_0123456789abcdef"}, "t_0123456789abcdef"),
+    ({}, ""),
+    ({"X-Waku-Turn": "bad turn"}, ""),
+    ({"X-Waku-Turn": "t" * 65}, ""),
+])
+def test_the_chat_turn_reaches_the_charge_only_when_well_formed(tmp_path, sent, charged_as):
+    """Waku-memory spec 108: the charge carries the person's chat turn, so
+    the admin counts messages, not model calls. It never reaches Anthropic."""
+    wallet = FakeWallet()
+
+    async def go():
+        async with WalletRig(tmp_path, FakeUpstream(), wallet) as rig:
+            status = (await rig.call(headers=sent))[0]
+            return status, rig.upstream.headers
+
+    status, upstream_headers = _run(go())
+    assert status == 200
+    assert wallet.chat_turns == [charged_as]
+    assert all("x-waku-turn" not in {k.lower() for k in h} for h in upstream_headers)
 
 
 def test_a_free_person_at_zero_credits_never_reaches_anthropic(tmp_path):
@@ -526,6 +581,84 @@ def test_an_unreadable_balance_falls_back_to_the_dollar_cap_with_the_same_code(t
     assert status == 403 and sent == []
     assert body["error"] == {
         "type": "permission_error", "code": "credits_used_up", "message": FREE_EMPTY}
+
+
+# --- waku-memory spec 117: a refusal for credits is reported -------------------
+# The proxy tells Waku Memory, in the background, each time it refuses a call
+# because the person's credits are used up. The report never changes or
+# delays the refusal, and a call that is served or capped by the dollar cap
+# reports nothing.
+
+
+def _refusals(wallet, tmp_path, *, headers=None, past_the_dollar=False, count=None):
+    async def go():
+        upstream = FakeUpstream() if count is None else FakeUpstream(count=count)
+        async with WalletRig(tmp_path, upstream, wallet) as rig:
+            if past_the_dollar:
+                _past_the_dollar(rig)
+            status, body = await rig.call(headers=headers)
+            return status, json.loads(body)
+
+    status, body = _run(go())
+    return status, body, wallet.refusals
+
+
+@pytest.mark.parametrize(("sent", "reported_as"), [
+    ({"X-Waku-Client": "waku-slack/0.1.19"}, "waku-slack/0.1.19"),
+    ({}, ""),
+    ({"X-Waku-Client": "evil-bot/1.0"}, ""),
+])
+def test_a_call_refused_for_credits_is_reported_with_the_app(tmp_path, sent, reported_as):
+    status, body, refusals = _refusals(
+        FakeWallet(plan="pro", left=0, allowed=False), tmp_path, headers=sent)
+    assert status == 403 and body["error"]["code"] == "credits_used_up"
+    assert refusals == [(MEMORY_KEY, reported_as)]
+
+
+def test_a_call_the_balance_cannot_cover_is_reported_too(tmp_path):
+    """Allowed, but 10 credits cannot hold this call's worst case: the person
+    reads the same credits_used_up, so Waku Memory hears of it the same way."""
+    status, body, refusals = _refusals(FakeWallet(plan="free", left=10, allowed=True), tmp_path)
+    assert status == 403 and body["error"]["code"] == "credits_used_up"
+    assert refusals == [(MEMORY_KEY, "")]
+
+
+def test_a_served_call_reports_nothing(tmp_path):
+    status, _, refusals = _refusals(FakeWallet(plan="free", left=1000, allowed=True), tmp_path)
+    assert status == 200 and refusals == []
+
+
+def test_the_dollar_caps_refusal_reports_nothing(tmp_path):
+    """No balance was read, so Waku Memory never said the credits were empty."""
+    status, _, refusals = _refusals(FakeWallet(raises=True), tmp_path, past_the_dollar=True)
+    assert status == 403 and refusals == []
+
+
+def test_a_report_that_fails_never_changes_the_refusal(tmp_path):
+    class Broken(FakeWallet):
+        def refused(self, key, *, client=""):
+            raise RuntimeError("the loop is closing")
+
+    notice = "Waku Memory's own sentence."
+    status, body, _ = _refusals(Broken(plan="pro", left=0, allowed=False, notice=notice), tmp_path)
+    assert status == 403 and body["error"] == {
+        "type": "permission_error", "code": "credits_used_up", "message": notice}
+
+
+def test_a_wallet_without_the_report_still_refuses(tmp_path):
+    """An older wallet, or a test double, without `refused`."""
+    class Older:
+        async def balance(self, key):
+            return Balance("free", 0, allowed=False)
+
+        def charge(self, key, **kwargs):
+            return None
+
+    async def go():
+        async with WalletRig(tmp_path, FakeUpstream(), Older()) as rig:
+            return (await rig.call())[0]
+
+    assert _run(go()) == 403
 
 
 # --- spec 039 B2: a warm prompt cache is reserved at the cache read price ----------------
