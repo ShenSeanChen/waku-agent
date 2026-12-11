@@ -67,6 +67,22 @@ writes = [
     "cancel_*", "dismiss_*", "mark_*", "manage_*", "star_*", "unstar_*",
 ]
 
+[floo]
+name = "floo"
+title = "Floo"
+# https://getfloo.com/docs/guides/mcp. Floo takes an API key the person
+# creates in their Floo account, sent as `Authorization: Bearer <key>`.
+# A person who prefers OAuth adds the same address by hand instead
+# (waku mcp add floo https://api.getfloo.com/mcp).
+url = "https://api.getfloo.com/mcp"
+auth = "FLOO_KEY"
+docs = "https://getfloo.com/docs/guides/mcp"
+writes = [
+    "create_*", "update_*", "delete_*", "remove_*", "add_*", "set_*",
+    "deploy_*", "plan_deploy", "*_deploy", "start_*", "stop_*", "restart_*",
+    "cancel_*", "run_*",
+]
+
 # Left out on 2026-11-17. Each vendor has a hosted server at the address
 # below, and each takes sign-in only from a client that was registered with
 # the vendor beforehand. Waku registers itself at sign-in (mcp_oauth.py), so

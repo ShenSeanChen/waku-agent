@@ -249,7 +249,7 @@ A tool from an MCP server follows its connector: reads run, writes ask.
 | The server | Which of its tools wait for your yes |
 |---|---|
 | Waku Memory | none: the agent saves and recalls memories without a question |
-| on the starter list (Linear, Notion, GitHub) | the ones matching the entry's `writes` in `waku/connectors.toml`, for example `create_*` |
+| on the starter list (Linear, Notion, GitHub, Floo) | the ones matching the entry's `writes` in `waku/connectors.toml`, for example `create_*` |
 | any other server you added | every tool the server does not declare read-only (`readOnlyHint`) |
 
 A server counts as a starter one by its address, not by its name. To let a
@@ -485,12 +485,38 @@ waku mcp remove linear                               # deletes the entry and its
 ```
 
 The starter list is `waku/connectors.toml`: Linear and Notion, which you sign
-in to on their own page, and GitHub, which reads a personal access token from
-`GITHUB_PERSONAL_ACCESS_TOKEN` in `.env`. Each entry is the vendor's own hosted
+in to on their own page, GitHub, which reads a personal access token from
+`GITHUB_PERSONAL_ACCESS_TOKEN` in `.env`, and Floo, which reads an API key
+from `FLOO_KEY` in `.env`. Each entry is the vendor's own hosted
 MCP server. Slack, Gmail and Google Drive have one too, and they are not on
 the list yet: each takes sign-in only from a client registered with the vendor
 beforehand, and Waku registers itself at sign-in. The list changes by pull
 request. Waku runs no marketplace.
+
+### Build and run apps with Floo
+
+Floo runs production web apps that an agent builds: hosting, Postgres,
+sign-in for people and agents, scheduled jobs, file storage, secrets and
+logs. A person who connects Floo gives Waku the tools that create and
+deploy those apps.
+
+```bash
+pip install -e '.[mcp]'
+# Create a Floo API key in your Floo account, and put the key in .env:
+# FLOO_KEY=<your Floo API key>
+waku mcp add floo
+```
+
+That command adds `{"name": "floo", "url": "https://api.getfloo.com/mcp",
+"auth_env": "FLOO_KEY"}` to `~/.waku/mcp.json`, next to any servers already
+there. Restart Waku and its tools appear as `floo_*`: ask Waku to create an
+app with `floo_create_app`, deploy the app, and read the deploy logs with
+`floo_get_logs`. Floo's write tools ask the owner first, because the Floo
+entry on the starter list names the write verbs in its `writes` list.
+Running the command again adds nothing. Floo also offers OAuth sign-in:
+`waku mcp add floo https://api.getfloo.com/mcp` writes an OAuth entry
+instead, and `waku mcp login floo` signs the person in. The Floo MCP guide
+lives at <https://getfloo.com/docs/guides/mcp>.
 
 There are two more ways to add a remote server, and both take a starter name
 or an address, never a command:
