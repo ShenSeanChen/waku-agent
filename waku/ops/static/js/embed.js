@@ -190,6 +190,9 @@ function askInNewChat(sentence){
   sendChat({value: sentence, focus(){}});
 }
 
+// True while waku.one shows its bird card above this frame.
+var BRIEF_ABOVE = false;
+
 function acceptParentMessage(event){
   if (!event || event.source !== window.parent || window.parent === window) return false;
   const own = window.location && window.location.origin;
@@ -205,6 +208,15 @@ function acceptParentMessage(event){
     const sentence = askSentence(data, Date.now());
     if (!sentence) return false;
     askInNewChat(sentence);
+    return true;
+  }
+  // waku.one shows its bird card above this frame (waku-memory, Emily
+  // 2026-12-14): while it does, an empty chat draws no line of its own, so
+  // the card is the one thing above the composer.
+  if (data.type === "brief"){
+    if (typeof data.shown !== "boolean") return false;
+    BRIEF_ABOVE = data.shown;
+    syncChatLogs();
     return true;
   }
   if (data.type !== "new-chat") return false;
