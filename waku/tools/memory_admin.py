@@ -45,17 +45,18 @@ def make_manage_memory_tool(memory) -> Tool:
             # loud AttributeError, not a confident wrong answer.
             rows = facts.search_with_ids(query, 8)
             return "\n".join(f"#{r['id']} [{r['subject']}] {r['content']}" for r in rows) or "no matching facts"
+        # sqlite ids are ints; hosted fact/page ids are opaque UUID strings —
+        # coerce by shape, never parse (semantic/base.py FactId = int | str).
+        rid = int(id) if str(id).isdigit() else str(id)
         if action == "update":
             if kind != "fact":
                 return "Only facts can be updated (episodes are historical)."
-            ok = facts.update(int(id), content, subject or None)
+            ok = facts.update(rid, content, subject or None)
             return f"Updated fact #{id}." if ok else f"No fact with id {id}."
         if action == "delete":
             if kind == "episode":
-                # sqlite ids are ints; notion page ids are UUID strings — coerce by shape.
-                rid = int(id) if str(id).isdigit() else str(id)
                 return f"Deleted episode #{id}." if episodes.delete(rid) else f"No episode with id {id}."
-            return f"Deleted fact #{id}." if facts.delete(int(id)) else f"No fact with id {id}."
+            return f"Deleted fact #{id}." if facts.delete(rid) else f"No fact with id {id}."
         return "action must be one of: search, update, delete"
 
     return Tool(
