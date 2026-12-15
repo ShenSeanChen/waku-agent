@@ -824,9 +824,9 @@ def test_ask_joined_space_sends_its_fixed_sentence_and_ignores_any_since(since):
     if since is not None:
         message["since"] = since
     got = _ask(message)
-    assert got == {"accepted": [True], "calls": [
-        "new-chat", "send:I just joined a team space in Waku Memory. Tell me what is in it, "
-        "with one example memory and one question I could ask you about it."]}
+    sentence = ("send:I just joined a team space in Waku Memory. Tell me what is in it, "
+                "with one example memory and one question I could ask you about it.")
+    assert got == {"accepted": [True], "calls": ["new-chat", sentence]}
 
 
 @needs_node
