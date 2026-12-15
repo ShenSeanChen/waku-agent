@@ -710,3 +710,79 @@ def test_the_two_prompts_take_the_same_two_fields():
     for prompt in (TIMER_PROMPT, BRIEF_PROMPT):
         said = prompt.format(set_at="2026-11-19", note="the note")
         assert "2026-11-19" in said and "the note" in said
+
+
+# ---- weekly and monthly (spec 053) -----------------------------------------
+
+LOS_ANGELES = ZoneInfo("America/Los_Angeles")
+
+
+def test_a_monthly_timer_fires_on_the_same_day_each_month(conn):
+    """Sean's insurance reminder: the 28th of every month, from 28 January."""
+    first = datetime(2027, 1, 28, 9, 0, tzinfo=LOS_ANGELES)
+    timer_id = _add(conn, due_at=first, repeat="monthly", zone="America/Los_Angeles")
+    timer = timers.get(conn, timer_id)
+    assert (timer.anchor, timer.every) == ("2027-01-28", "on the 28th of every month at 09:00")
+
+    due = []
+    for month in (1, 2, 3, 4):
+        due.append(timers.get(conn, timer_id).due_at)
+        _at(conn, datetime(2027, month, 28, 9, 0, tzinfo=LOS_ANGELES))
+    assert due == ["2027-01-28T17:00:00+00:00", "2027-02-28T17:00:00+00:00",
+                   "2027-03-28T16:00:00+00:00", "2027-04-28T16:00:00+00:00"]
+    assert _days(conn) == [f"timer:{timer_id}:2027-0{m}-28" for m in (1, 2, 3, 4)]
+
+
+def test_a_monthly_day_a_month_lacks_falls_on_its_last_day():
+    rule = ("monthly", "09:00", "America/Los_Angeles", "2027-01-31")
+    moment = datetime(2027, 1, 31, 9, 0, tzinfo=LOS_ANGELES)
+    days = []
+    for _ in range(4):
+        moment = timers.next_occurrence(moment, *rule)
+        days.append(moment.astimezone(LOS_ANGELES).date().isoformat())
+    assert days == ["2027-02-28", "2027-03-31", "2027-04-30", "2027-05-31"]
+    leap = timers.next_occurrence(datetime(2028, 2, 1, tzinfo=LOS_ANGELES), *rule)
+    assert leap.astimezone(LOS_ANGELES).date().isoformat() == "2028-02-29"
+
+
+def test_a_weekly_timer_fires_on_its_weekday_across_a_clock_change(conn):
+    """Thursday 11 March 2027 is before Los Angeles moves its clocks on the
+    14th. 09:00 stays 09:00 on the Thursday after."""
+    first = datetime(2027, 3, 11, 9, 0, tzinfo=LOS_ANGELES)
+    timer_id = _add(conn, due_at=first, repeat="weekly", zone="America/Los_Angeles")
+    assert timers.get(conn, timer_id).every == "every Thursday at 09:00"
+
+    for day in range(11, 19):
+        _at(conn, datetime(2027, 3, day, 9, 0, tzinfo=LOS_ANGELES))
+    assert _days(conn) == [f"timer:{timer_id}:2027-03-11", f"timer:{timer_id}:2027-03-18"]
+    assert timers.get(conn, timer_id).due_at == "2027-03-25T16:00:00+00:00"
+
+
+def test_a_missed_monthly_occurrence_fires_only_when_under_12_hours_late(conn):
+    first = datetime(2027, 1, 28, 9, 0, tzinfo=LOS_ANGELES)
+    _add(conn, due_at=first, repeat="monthly", zone="America/Los_Angeles")
+    assert _at(conn, first + timedelta(hours=13)) == 0, "13 hours late is skipped"
+    assert timers.get(conn, 1).due_at == "2027-02-28T17:00:00+00:00"
+    assert _at(conn, datetime(2027, 2, 28, 15, 0, tzinfo=LOS_ANGELES)) == 1
+    assert _days(conn) == ["timer:1:2027-02-28"]
+
+
+def test_daily_and_weekdays_timers_store_no_anchor(conn):
+    assert timers.get(conn, _add(conn)).anchor == ""
+
+
+def test_an_old_database_gains_the_anchor_column(home):
+    """A state.db made before spec 053 has no anchor column. Opening it adds
+    one, and its daily timer still fires."""
+    connection = connect(home)
+    _add(connection)
+    connection.execute("ALTER TABLE timers DROP COLUMN anchor")
+    connection.commit()
+    connection.close()
+
+    connection = connect(home)
+    try:
+        assert "anchor" in {r[1] for r in connection.execute("PRAGMA table_info(timers)")}
+        assert _at(connection, FRIDAY_9) == 1
+    finally:
+        connection.close()
