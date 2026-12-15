@@ -25,7 +25,7 @@ and one worker answers them one conversation at a time. A message that arrives
 during a restart is answered after it. Each reply is a row in the `outbox`
 table, and a dispatcher sends it to the Telegram chat, the Slack thread or the
 GitHub issue it answers, retrying a failed delivery four times. `send_message`
-writes a row in the same table. `schedule_task` sets a timer that fires once, or repeats every day or every weekday at a time on the person's clock (spec 033): the
+writes a row in the same table. `schedule_task` sets a timer that fires once, or repeats every day, every weekday, every week or every month at a time on the person's clock (specs 033 and 053): the
 agent names a time and a note, and `waku serve` starts a run with that note in
 the same conversation within about 5 seconds of that time. "Send me a brief every morning at 9" sets one repeating timer, and each morning's run reads the connected services, memory and the team board and sends one short message where it was asked. A tool call that writes
 to someone else waits for a yes, and so does a reply to a GitHub issue or a
