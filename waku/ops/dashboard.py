@@ -58,6 +58,7 @@ from waku.ops.arena import (
     compare_stream,
     history_response,
 )
+from waku.ops.batch_eval import batch_action
 from waku.ops.browser_agent import agent_lock, dash_session, get_agent, maybe_rotate_session
 from waku.ops.catalog import list_models
 from waku.ops.pricing import price_for, usage_summary
@@ -1971,6 +1972,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/query": run_query, "/api/session": session_action, "/api/pin": pin_action,
                   "/api/connections": None, "/api/connections/test": None,
                   "/api/providers": None,
+                  "/api/compare/batch": batch_action,
                   "/api/compare/clear": compare_clear,
                   "/api/compare/regrade": compare_regrade, "/api/compare/delete_run": compare_delete_run,
                   "/api/turn-evals/judge": judge_turn,

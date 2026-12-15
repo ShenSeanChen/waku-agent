@@ -256,6 +256,7 @@ NETWORK_TOKENS = ("fetch", "postJSON")
 #   "primitive"   postJSON itself, which forwards whatever headers its caller
 #                 hands it and decides nothing.
 NETWORK_CALLERS = {
+    ("batch.js", "api"): "user",
     ("compare.js", "loadCompareHistory"): "background",
     ("compare.js", "clearCompareHistory"): "user",
     ("compare.js", "regradeCompare"): "user",
@@ -384,6 +385,7 @@ FETCH_ALIAS_SHAPES = {
 # shape, already in the codebase and harmless because it repaints. Walking
 # only setInterval would let the next one fetch.
 DECLARED_TIMERS = {
+    ("batch.js", "download", "setTimeout"): {"() => URL.revokeObjectURL(link.href)"},
     # the demo animation: a self-rescheduling repaint, no request
     ("diagram.js", "hot", "setTimeout"): {"()=>el.classList.remove(cls)"},
     ("diagram.js", "playNext", "setTimeout"): {"playNext"},
