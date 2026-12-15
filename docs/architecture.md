@@ -137,8 +137,10 @@ at 09:00", and the run answers "I will check issue 12 on Thursday at 09:00".
 - **A timer without `repeat` fires once.** The event's external id is
   `timer:<id>`, so a process that dies between writing the event and marking
   the timer `fired` writes no second event.
-- **A timer with `repeat` is one row that stays `pending`** (spec 033).
-  `repeat` is `daily` or `weekdays`. When the timer is due, the loop writes
+- **A timer with `repeat` is one row that stays `pending`** (specs 033 and
+  053). `repeat` is `daily`, `weekdays`, `weekly` or `monthly`; a weekly or
+  monthly timer keeps the local date of its first occurrence in `anchor`, and
+  repeats on its weekday or its day of the month. When the timer is due, the loop writes
   one event whose external id is `timer:<id>:<date>`, the date in the
   person's time zone, and moves `due_at` to the next occurrence. The loop does
   this and the model does not, so a run that fails does not end the series.

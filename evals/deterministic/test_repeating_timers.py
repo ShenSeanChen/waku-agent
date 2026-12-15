@@ -526,12 +526,13 @@ def test_tool_without_repeat_sets_a_timer_that_fires_once(home):
     assert "repeats" not in said and "Friday 09:00" in said
 
 
-@pytest.mark.parametrize("repeat", ["hourly", "weekly", "every day", "0 9 * * *", "yes"])
-def test_tool_refuses_a_repeat_that_is_not_daily_or_weekdays(home, repeat):
+@pytest.mark.parametrize("repeat", ["hourly", "every day", "0 9 * * *", "yes"])
+def test_tool_refuses_a_repeat_it_does_not_know(home, repeat):
     said = _tool(home).fn(when="2026-11-20T09:00", note=NOTE, repeat=repeat)
 
     assert _timers(home) == []
-    assert said.startswith("Not set:") and "'daily' or 'weekdays'" in said
+    assert said.startswith("Not set:")
+    assert all(f"'{name}'" in said for name in ("daily", "weekdays", "weekly", "monthly"))
 
 
 def test_tool_reads_the_repeat_whatever_its_case(home):
@@ -569,9 +570,10 @@ def test_tool_called_again_by_a_replayed_run_keeps_one_repeating_timer(home):
     assert len(_timers(home)) == 1
 
 
-def test_tool_offers_repeat_as_an_optional_argument_with_two_values(home):
+def test_tool_offers_repeat_as_an_optional_argument_with_four_values(home):
     tool = _tool(home)
-    assert tool.input_schema["properties"]["repeat"]["enum"] == ["daily", "weekdays"]
+    assert tool.input_schema["properties"]["repeat"]["enum"] == [
+        "daily", "weekdays", "weekly", "monthly"]
     assert set(tool.input_schema["required"]) == {"when", "note"}
     assert "Daily brief" in tool.description
 
@@ -786,3 +788,25 @@ def test_an_old_database_gains_the_anchor_column(home):
         assert _at(connection, FRIDAY_9) == 1
     finally:
         connection.close()
+
+
+def test_tool_sets_a_monthly_timer_and_says_it_in_words(home):
+    said = _tool(home).fn(when="2026-11-28T09:00", note="Pay the insurance.", repeat="monthly")
+
+    (timer,) = _timers(home)
+    assert (timer.repeat, timer.anchor) == ("monthly", "2026-11-28")
+    assert "repeats on the 28th of every month at 09:00" in said
+
+
+def test_tool_sets_a_weekly_timer_on_the_weekday_of_when(home):
+    said = _tool(home).fn(when="2026-11-26T09:00", note="Call an old friend.", repeat="weekly")
+
+    (timer,) = _timers(home)
+    assert timer.due_at == "2026-11-26T08:00:00+00:00", "Thursday 09:00 in Madrid"
+    assert "repeats every Thursday at 09:00" in said
+
+
+def test_waiting_list_says_a_weekly_timer_in_words(conn):
+    _add(conn, due_at=datetime(2026, 11, 26, 9, 0, tzinfo=MADRID), repeat="weekly")
+    (item,) = waiting.listing(conn).timers
+    assert item.repeat == "every Thursday at 09:00"
