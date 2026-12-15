@@ -28,14 +28,15 @@ class SendFailed(RuntimeError):
     """A delivery did not happen. The message never holds a URL or a token."""
 
 
-def post_json(url: str, payload: dict, headers: Mapping[str, str]) -> dict:
+def post_json(url: str, payload: dict, headers: Mapping[str, str],
+              timeout: float = TIMEOUT_SECONDS) -> dict:
     """POST JSON and return the JSON answer. Telegram's address contains the
     bot token, so no error raised here quotes the address."""
     request = urllib.request.Request(
         url, data=json.dumps(payload).encode(), method="POST",
         headers={"Content-Type": "application/json; charset=utf-8", **headers})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as reply:
+        with urllib.request.urlopen(request, timeout=timeout) as reply:
             raw = reply.read()
     except urllib.error.HTTPError as exc:
         raw = exc.read()   # Telegram explains a refusal in the body

@@ -159,6 +159,15 @@ CREATE TABLE IF NOT EXISTS connect_token (
   needs_reconnect INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (tenant_id, server)
 );
+-- Spec 031, the amendment of 2026-12-14 (decision 6): a file name this
+-- tenant allowed their agent to attach to a draft. A name and no content:
+-- the file itself stays in the person's mailbox.
+CREATE TABLE IF NOT EXISTS mail_file (
+  tenant_id   TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  allowed_at  REAL NOT NULL,
+  PRIMARY KEY (tenant_id, name)
+);
 -- Spec 032 A1: the home of one team space's agent. One space has one home,
 -- and the home is the tenant tenant_id names, whose kind is 'team'.
 -- key_sealed is the agent's Waku Memory key, encrypted by SecretBox and
@@ -697,6 +706,33 @@ class ControlDb:
                 "WHERE tenant_id = ? ORDER BY server", (tenant_id,)).fetchall()
         return [self._connection(row) for row in rows]
 
+    # --- spec 031: the file names a draft may carry ---------------------
+
+    def mail_files(self, tenant_id: str) -> list[str]:
+        """The file names this tenant allowed, oldest first."""
+        if not is_tenant_id(tenant_id):
+            return []
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT name FROM mail_file WHERE tenant_id = ? ORDER BY allowed_at, name",
+                (tenant_id,)).fetchall()
+        return [row[0] for row in rows]
+
+    def add_mail_file(self, tenant_id: str, name: str) -> None:
+        self._require_tenant_id(tenant_id)
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR IGNORE INTO mail_file (tenant_id, name, allowed_at) "
+                "VALUES (?, ?, ?)", (tenant_id, name, self._now()))
+            self._conn.commit()
+
+    def remove_mail_file(self, tenant_id: str, name: str) -> None:
+        self._require_tenant_id(tenant_id)
+        with self._lock:
+            self._conn.execute("DELETE FROM mail_file WHERE tenant_id = ? AND name = ?",
+                               (tenant_id, name))
+            self._conn.commit()
+
     def set_connection_reconnect(self, tenant_id: str, server: str, needed: bool) -> None:
         self._require_tenant_id(tenant_id)
         with self._lock:
@@ -800,6 +836,7 @@ class ControlDb:
             self._conn.execute("DELETE FROM tenant_wakeups WHERE tenant_id = ?", (tenant_id,))
             self._conn.execute("DELETE FROM slack_install WHERE tenant_id = ?", (tenant_id,))
             self._conn.execute("DELETE FROM connect_token WHERE tenant_id = ?", (tenant_id,))
+            self._conn.execute("DELETE FROM mail_file WHERE tenant_id = ?", (tenant_id,))
             self._conn.execute("DELETE FROM team_home WHERE tenant_id = ?", (tenant_id,))
             self._conn.execute("DELETE FROM tenant WHERE id = ?", (tenant_id,))
             self._conn.commit()

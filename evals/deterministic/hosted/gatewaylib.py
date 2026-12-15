@@ -1106,7 +1106,7 @@ class FakeVendor:
                 else:
                     sent = {k: v[0] for k, v in urllib.parse.parse_qs(raw).items()}
                 recorder.requests.append({
-                    "method": "POST", "path": self.path, "body": sent,
+                    "method": "POST", "path": self.path, "body": sent, "raw": raw,
                     "authorization": self.headers.get("Authorization", ""),
                     "headers": {k.lower(): v for k, v in self.headers.items()}})
                 if self.path == "/mcp":

@@ -143,7 +143,7 @@ async def main() -> None:
             # values: without them Gmail is not a connector here.
             if "gmail" in connectors.vendors:
                 mail = Mail(connect=connectors, api=GmailApi(session),
-                            apex_host=config.apex_host)
+                            apex_host=config.apex_host, store=store)
 
             async def connectors_changed(tenant_id: str, server: str) -> None:
                 connector_relay.forget(tenant_id, server)
@@ -196,6 +196,7 @@ async def main() -> None:
             slack_history=slack.history.read if slack is not None else None,
             connect=connector_relay,
             mail=mail.handle if mail is not None else None,
+            mail_files=mail.files if mail is not None else None,
             memory_key=home_keys.memory_key if home_keys is not None else None)
         admin_server = await admin.serve_admin(config.admin_socket, gateway)
         runner = build_runner(gateway.build())

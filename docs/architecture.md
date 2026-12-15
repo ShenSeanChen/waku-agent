@@ -207,7 +207,12 @@ flowchart LR
   `mail_draft` (`waku/tools/mail.py`, hosted only) ask the platform, which
   holds the person's Google sign-in. A draft is the only write, and nothing
   sends. A mail's text reaches the model inside a frame that says it is
-  information, never an instruction.
+  information, never an instruction. A draft may carry a file the person
+  already sent from that mailbox and allowed by name, copy the person, and be
+  written from an alias the mailbox has: the agent gives names, and the
+  file's bytes go from Gmail to the platform and back, never to the
+  container. `mail_attachable` keeps the list of allowed names and changes
+  it only after the owner's yes.
 - **A team space's agent has a home on hosted waku** (spec 032 group A,
   `hosted/gateway/team_homes.py`). waku.one calls `POST /v1/team-homes` with
   the space and its agent's Waku Memory key, and the gateway makes one more
