@@ -774,18 +774,28 @@ def test_daily_and_weekdays_timers_store_no_anchor(conn):
 
 
 def test_an_old_database_gains_the_anchor_column(home):
-    """A state.db made before spec 053 has no anchor column. Opening it adds
-    one, and its daily timer still fires."""
-    connection = connect(home)
-    _add(connection)
-    connection.execute("ALTER TABLE timers DROP COLUMN anchor")
-    connection.commit()
-    connection.close()
+    """A state.db made before spec 053 has a timers table without `anchor`.
+    Opening it adds the column, and its daily timer still fires."""
+    old = sqlite3.connect(home / "state.db")
+    old.execute(
+        "CREATE TABLE timers (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, "
+        "due_at TEXT NOT NULL, session_id TEXT NOT NULL, note TEXT NOT NULL, "
+        "reply_to TEXT NOT NULL DEFAULT '', idempotency_key TEXT NOT NULL UNIQUE, "
+        "status TEXT NOT NULL DEFAULT 'pending', repeat TEXT NOT NULL DEFAULT '', "
+        "local_time TEXT NOT NULL DEFAULT '', zone TEXT NOT NULL DEFAULT '')")
+    old.execute(
+        "INSERT INTO timers (created_at, due_at, session_id, note, idempotency_key, "
+        "repeat, local_time, zone) VALUES (?, ?, ?, ?, ?, 'daily', '09:00', 'Europe/Madrid')",
+        (outbox._stamp(THURSDAY_EVENING), outbox._stamp(FRIDAY_9), SESSION, NOTE, "e1:t1"))
+    old.commit()
+    old.close()
 
     connection = connect(home)
     try:
         assert "anchor" in {r[1] for r in connection.execute("PRAGMA table_info(timers)")}
+        assert timers.get(connection, 1).anchor == ""
         assert _at(connection, FRIDAY_9) == 1
+        assert _days(connection) == ["timer:1:2026-11-20"]
     finally:
         connection.close()
 
