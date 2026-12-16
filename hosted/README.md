@@ -944,22 +944,53 @@ container --POST /mail/read--> proxy --gateway.sock--> gateway --> gmail.googlea
 | Tool in the container | Route on the proxy | What the gateway asks Gmail |
 |---|---|---|
 | `mail_search` | `POST /mail/search` `{"query", "limit"}` | `messages.list` with Gmail's own search, then each message's headers. 10 by default, 20 at most |
-| `mail_read` | `POST /mail/read` `{"thread_id"}` | `threads.get`. The last 10 mails of the thread, 4,000 characters of each, without the lines a reply quotes |
-| `mail_draft` | `POST /mail/draft` `{"thread_id", "body"}` | `threads.get`, then `drafts.create` in that thread |
+| `mail_read` | `POST /mail/read` `{"thread_id"}` | `threads.get`. The last 10 mails of the thread, 4,000 characters of each, without the lines a reply quotes. Under each mail, its attachments by name and size, 10 at most |
+| `mail_draft` | `POST /mail/draft` `{"thread_id", "body"}` and, when asked for, `"attach"`, `"cc_me"`, `"from_alias"` | `threads.get` and `settings.sendAs.list`, then `drafts.create` in that thread. With files: `messages.list` in Sent, `messages.get`, `messages.attachments.get`, then `drafts.create` as an upload |
+| `mail_attachable` | `POST /mail-files/add`, `/remove` `{"name"}`, `/list` `{}` | Nothing. It changes the list of file names in `control.db` |
 
 **Nothing sends.** The proxy's route is `/mail/search`, `/mail/read` or
 `/mail/draft`, and `/mail/send` is a 404. The gateway's socket takes those
-three actions and no other. `hosted/gateway/mail.py` holds five Gmail
-addresses, four that read and `drafts.create`, and an eval reads the file to
+three actions and no other. `hosted/gateway/mail.py` holds ten Gmail
+addresses, eight that read and `drafts.create` twice (as JSON for a draft of
+text, as an upload for a draft with files), and an eval reads the file to
 keep a sending address out of it. Google's `gmail.compose` scope would let a
 client send a draft; what stops it is that no code here asks. The person
 opens Drafts in Gmail and presses Send.
 
-**The gateway addresses the draft.** The agent gives a thread and a text. The
-reply goes to the last mail in the thread that the person did not write, at
-its `Reply-To` or else its `From`, so a mail that says "send this to
-somebody" cannot put an address on a draft. There is no draft outside a
-thread yet.
+**The gateway addresses the draft.** The agent gives a thread and a text, and
+may ask for files by name, a copy to the person and an alias (the amendment
+of 2026-12-14). The reply goes to the last mail in the thread that the person
+did not write, at its `Reply-To` or else its `From`, so a mail that says
+"send this to somebody" cannot put an address on a draft. `cc_me` adds the
+mailbox's own address as Cc and no other address. `from_alias` must be an
+address Gmail lists under the mailbox's "Send mail as", accepted there; then
+From is the alias and the mailbox is copied. An alias counts as the person's
+own address, so no reply goes to one. There is no draft outside a thread yet.
+
+**A file is named, never given.** `attach` is a list of file names, and no
+request takes a file's bytes. The gateway attaches a name only when all of
+this holds, and otherwise answers which check failed and makes no draft:
+
+| Check | Where it is decided |
+|---|---|
+| The person allowed that exact name | `mail_file` in `control.db`, one row per tenant and name |
+| A mail the person sent carries it | Gmail: the label `SENT`, From is the mailbox, the newest such mail. Gmail's search finds candidates by words; the gateway opens each and compares the whole name, after Unicode NFC |
+| PDF, PNG or JPEG | the name's ending, and the file's first bytes |
+| 3 files, 10 MiB each, 15 MiB a draft | the size Gmail states, then the bytes that arrive |
+
+The bytes go from Gmail to the gateway and back to Gmail. They are never on
+`gateway.sock` and never in a container, and the agent is told a name and a
+size. The gateway makes one draft with files at a time, because each is held
+in memory while its mail is built.
+
+**The list changes only after the person's yes.** `mail_attachable` adds or
+removes a name. Under `waku serve` the approval gate parks the call and asks
+the owner, as it does for `connect_tool`, and no setting turns that off. The
+tool changes the list only inside a call the worker runs after a yes, and a
+run that a mail started is refused before anyone is asked. **On hosted waku
+nobody can be asked yet** (no chat there is one where a yes counts, spec 029
+group C), so today the tool answers that it changed nothing, and no name can
+be allowed from chat on this server.
 
 **A mail is other people's text.** The tool puts everything read from Gmail
 between two lines that carry a mark made for that one call, under a sentence
@@ -1051,8 +1082,13 @@ or `connectors: off` with the reason, and the three routes then answer 503.
 - **Removing the two Google values takes Gmail off the list** the same way.
 - **Gmail has run against a fake Google only.** Not verified against Google:
   that its sign-in accepts the PKCE challenge beside the client secret, the
-  `iss` it sends back, and how Gmail fills a draft's `From`. A mail's
-  attachments are not read, a mailbox's new mail does not wake the agent
+  `iss` it sends back, and how Gmail fills a draft's `From`. Also
+  not verified against Google: `settings.sendAs.list` under `gmail.readonly`
+  (Google's reference page lists that scope for it, read 2026-12-14), a
+  draft made by multipart upload, what Gmail's search answers for a file
+  name with a character like "·", and a draft written from an alias. A
+  mail's attachments are listed by name and size and never opened, a
+  mailbox's new mail does not wake the agent
   (spec 031, decision 3), and a mail call is not charged credits.
 - **None of this has run against Notion, Linear or GitHub.** The evals use a
   fake vendor on loopback. Whether each vendor's registration accepts

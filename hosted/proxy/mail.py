@@ -21,6 +21,17 @@ PER REQUEST, IN ORDER:
 
 The answer is the gateway's: {"ok": true, "mailbox": <address>, ...} or
 {"ok": false, "error": <code>}.
+
+A DRAFT MAY NAME FILES (the amendment of 2026-12-14). `attach` is a list of
+file names, `cc_me` is true or false and `from_alias` is one address. A name
+is all that crosses this door: the gateway reads the file from the person's
+own sent mail and writes it into the draft, so a file's bytes are never in a
+request here, in an answer here, or on gateway.sock.
+
+The list of names a person allowed has a route of its own, POST
+/mail-files/add, /remove and /list, with the same token, the same count and
+one field, `name`. The yes that comes before a change is asked for in the
+container, before its tool calls here.
 """
 
 from __future__ import annotations
@@ -35,11 +46,12 @@ from pathlib import Path
 from aiohttp import web
 
 from hosted import jsonsock, log
-from hosted.proxy.app import MAIL_PATH, Resolve
+from hosted.proxy.app import MAIL_FILES_PATH, MAIL_PATH, Resolve
 
 _LOG = log.get(__name__)
 
 PATH = MAIL_PATH
+FILES_PATH = MAIL_FILES_PATH
 # The most calls one tenant makes in RATE_WINDOW_SECONDS. A question about
 # mail is a search and a few reads; this stops a run that reads in a loop.
 CALLS_PER_MINUTE = 30
@@ -47,6 +59,13 @@ RATE_WINDOW_SECONDS = 60.0
 # The gateway gives each request to Gmail 8 seconds; the container's tool
 # waits 15 for the whole answer.
 GATEWAY_TIMEOUT_SECONDS = 14.0
+# A draft with files: the gateway reads each from Gmail and uploads the
+# draft, with 30 seconds for each of those requests. The tool waits 60.
+FILES_TIMEOUT_SECONDS = 55.0
+# The same bounds as hosted/gateway/mail.py: the names one call may carry,
+# and the longest of them.
+MAX_NAMES_ASKED = 5
+MAX_NAME_CHARS = 200
 # The longest answer taken from the gateway: a thread of ten mails.
 MAX_ANSWER_LINE = 1024 * 1024
 SEARCH_DEFAULT, SEARCH_MAX = 10, 20
@@ -87,9 +106,36 @@ def arguments(action: str, sent: object) -> dict | None:
         return None
     if action == "read":
         return None if set(sent) - {"thread_id"} else {"thread_id": thread_id}
-    if set(sent) - {"thread_id", "body"} or not _is_text(sent.get("body"), MAX_DRAFT_CHARS):
+    attach, cc_me = sent.get("attach", []), sent.get("cc_me", False)
+    from_alias = sent.get("from_alias", "")
+    if (set(sent) - {"thread_id", "body", "attach", "cc_me", "from_alias"}
+            or not _is_text(sent.get("body"), MAX_DRAFT_CHARS)
+            or not isinstance(attach, list) or len(attach) > MAX_NAMES_ASKED
+            or not all(_is_text(name, MAX_NAME_CHARS) for name in attach)
+            or not isinstance(cc_me, bool)
+            or not isinstance(from_alias, str) or len(from_alias) > 320):
         return None
-    return {"thread_id": thread_id, "body": sent["body"]}
+    asked = {"thread_id": thread_id, "body": sent["body"]}
+    # Only what was asked for, so a draft of text is the request it was.
+    if attach:
+        asked["attach"] = attach
+    if cc_me:
+        asked["cc_me"] = True
+    if from_alias.strip():
+        asked["from_alias"] = from_alias.strip()
+    return asked
+
+
+def file_arguments(action: str, sent: object) -> dict | None:
+    """The same, for the list of file names: `name` for add and remove, and
+    nothing for list."""
+    if not isinstance(sent, dict):
+        return None
+    if action == "list":
+        return None if sent else {}
+    if set(sent) - {"name"} or not _is_text(sent.get("name"), MAX_NAME_CHARS):
+        return None
+    return {"name": sent["name"]}
 
 
 class MailDoor:
@@ -112,6 +158,13 @@ class MailDoor:
         return True
 
     async def handle(self, request: web.Request) -> web.Response:
+        return await self._handle(request, files=False)
+
+    async def handle_files(self, request: web.Request) -> web.Response:
+        """The list of file names a draft may carry: add, remove or list."""
+        return await self._handle(request, files=True)
+
+    async def _handle(self, request: web.Request, *, files: bool) -> web.Response:
         action = request.match_info.get("action", "")
         if request.method != "POST":
             return _answer(405, "post_only")
@@ -126,7 +179,7 @@ class MailDoor:
             sent = json.loads(await request.read())
         except (ValueError, web.HTTPRequestEntityTooLarge):
             sent = None
-        args = arguments(action, sent)
+        args = file_arguments(action, sent) if files else arguments(action, sent)
         if args is None:
             return _answer(400, "bad_request")
         # After the checks above, so only a call that would be made counts.
@@ -135,9 +188,11 @@ class MailDoor:
             return _answer(429, "rate_limited")
         try:
             answer = await jsonsock.ask(
-                self._socket, {"op": "mail", "tenant": tenant, "action": action,
-                               "args": args},
-                timeout=GATEWAY_TIMEOUT_SECONDS, limit=MAX_ANSWER_LINE)
+                self._socket,
+                {"op": "mail_files", "tenant": tenant, "action": action, **args} if files
+                else {"op": "mail", "tenant": tenant, "action": action, "args": args},
+                timeout=(FILES_TIMEOUT_SECONDS if args.get("attach")
+                         else GATEWAY_TIMEOUT_SECONDS), limit=MAX_ANSWER_LINE)
         except jsonsock.Unreachable:
             return _answer(503, "relay_unreachable")
         if "ok" not in answer:

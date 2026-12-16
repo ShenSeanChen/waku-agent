@@ -29,6 +29,10 @@ access to control.db. It asks six things here, and nothing else:
                 and the gateway calls Gmail with that tenant's sign-in (spec
                 031 A). It gets back the answer. The Google token stays in
                 this process, and no action sends a mail.
+  mail_files    it sends a tenant id, one of add, remove and list, and a
+                file name, and gets back the file names that tenant allowed
+                a draft to carry (spec 031, the amendment of 2026-12-14). A
+                name crosses here and never a file.
 
 It cannot enumerate tenants, read a session, read a Slack token or a
 connector's token, or issue anything.
@@ -56,6 +60,7 @@ SLACK_HISTORY_FIELDS = frozenset({"op", "tenant", "channel", "thread_ts", "limit
 CONNECT_MCP_FIELDS = frozenset({"op", "tenant", "server", "message"})
 CONNECT_LINK_FIELDS = frozenset({"op", "tenant", "server"})
 MAIL_FIELDS = frozenset({"op", "tenant", "action", "args"})
+MAIL_FILES_FIELDS = frozenset({"op", "tenant", "action", "name"})
 
 # (tenant id, channel, text, thread_ts) -> {"ok": True} or {"ok": False,
 # "error": code}. hosted/gateway/slack.SlackRelay.send.
@@ -67,6 +72,9 @@ SlackHistory = Callable[[str, str, str, int, int, str], Awaitable[dict]]
 # (tenant id, action, arguments) -> {"ok": True, ...} or {"ok": False,
 # "error": code}. hosted/gateway/mail.Mail.handle.
 MailCall = Callable[[object, object, object], Awaitable[dict]]
+# (tenant id, action, file name) -> {"ok": True, "names": [...]} or {"ok":
+# False, "error": code}. hosted/gateway/mail.Mail.files.
+MailFiles = Callable[[object, object, object], dict]
 
 
 async def serve_token_lookup(path: Path, store: ControlStore, *,
@@ -74,6 +82,7 @@ async def serve_token_lookup(path: Path, store: ControlStore, *,
                              slack_history: SlackHistory | None = None,
                              connect: McpRelay | None = None,
                              mail: MailCall | None = None,
+                             mail_files: MailFiles | None = None,
                              memory_key: Callable[[str], str] | None = None,
                              ) -> asyncio.Server:
     """`slack_send` is the relay, or None when Slack is not configured: the
@@ -116,6 +125,16 @@ async def serve_token_lookup(path: Path, store: ControlStore, *,
         return await mail(request.get("tenant", ""), request.get("action"),
                           request.get("args"))
 
+    async def mail_files_call(request: dict) -> dict:
+        unknown = sorted(set(request) - MAIL_FILES_FIELDS)
+        if unknown:
+            return {"error": f"mail_files does not take {unknown}"}
+        if mail_files is None:
+            return {"ok": False, "error": "not_offered"}
+        # Mail.files checks every value's shape itself.
+        return mail_files(request.get("tenant", ""), request.get("action"),
+                          request.get("name"))
+
     async def send(request: dict) -> dict:
         unknown = sorted(set(request) - SLACK_SEND_FIELDS)
         if unknown:
@@ -151,10 +170,12 @@ async def serve_token_lookup(path: Path, store: ControlStore, *,
             return await connect_link(request)
         if request.get("op") == "mail":
             return await mail_call(request)
+        if request.get("op") == "mail_files":
+            return await mail_files_call(request)
         if request.get("op") != "token":
-            return {"error": "this socket answers six questions: op=token, op=slack_send, "
-                             "op=slack_history, op=connect_mcp, op=connect_link and "
-                             "op=mail"}
+            return {"error": "this socket answers seven questions: op=token, op=slack_send, "
+                             "op=slack_history, op=connect_mcp, op=connect_link, "
+                             "op=mail and op=mail_files"}
         unknown = sorted(set(request) - TOKEN_FIELDS)
         if unknown:
             return {"error": f"token does not take {unknown}"}

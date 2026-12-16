@@ -53,6 +53,10 @@ CONNECT_LINK_PATH = "/connect/link"
 # Where a container's three mail tools ask (spec 031 A; hosted/proxy/mail.py).
 # The three actions are the whole route: /mail/send matches nothing.
 MAIL_PATH = "/mail/{action:search|read|draft}"
+# Where the tool that keeps the list of file names a draft may carry asks
+# (spec 031, the amendment of 2026-12-14). A route of its own: the mail
+# actions stay three.
+MAIL_FILES_PATH = "/mail-files/{action:add|remove|list}"
 RATE_WINDOW_SECONDS = 60.0
 # How long Anthropic keeps a five-minute cache entry after its last read or
 # write (spec 039 B2). A prefix seen within this window is reserved at the
@@ -238,7 +242,8 @@ class MeteringProxy:
                  slack_history: Handler | None = None,
                  connect: Handler | None = None,
                  connect_link: Handler | None = None,
-                 mail: Handler | None = None) -> None:
+                 mail: Handler | None = None,
+                 mail_files: Handler | None = None) -> None:
         self._config = config
         self._ledger = ledger
         self._resolve = resolve
@@ -253,6 +258,7 @@ class MeteringProxy:
         self._connect = connect
         self._connect_link = connect_link
         self._mail = mail
+        self._mail_files = mail_files
         self._turns = turns if turns is not None else TurnCharges(monotonic)
         self._in_flight: dict[str, int] = defaultdict(int)
         # Waku Memory key -> credits held for that person's calls in flight,
@@ -280,6 +286,8 @@ class MeteringProxy:
             app.router.add_route("*", CONNECT_MCP_PATH, self._connect)
         if self._mail is not None:
             app.router.add_route("*", MAIL_PATH, self._mail)
+        if self._mail_files is not None:
+            app.router.add_route("*", MAIL_FILES_PATH, self._mail_files)
         app.router.add_route("*", "/{tail:.*}", self._dispatch)
         return app
 

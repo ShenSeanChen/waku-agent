@@ -543,7 +543,8 @@ class AgentRun:
         self._log(f"{session_id} › {text}")
         # send_message reads this to key its rows to the run it is called from.
         with (outbox.running(self._agent.settings.home, str(run.id), reply_address(batch),
-                             only=DESK_TOOLS if is_desk(batch) else None),
+                             only=DESK_TOOLS if is_desk(batch) else None,
+                             from_mail=approvals.from_mail(batch)),
               turn_client(self._agent, channel_client(batch[0].source))):
             result = self._agent.respond(text, observer=self._observer,
                                          source=batch[0].source)

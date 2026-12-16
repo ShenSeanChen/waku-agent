@@ -86,6 +86,9 @@ async def main() -> None:
                 upstream, BedrockUpstream(session, config.bedrock_base_url, config.bedrock_key,
                                           config.bedrock_model),
                 primary=config.upstream_primary)
+        # Spec 031: one door for the three mail tools and for the list of
+        # file names a draft may carry, so both count against one limit.
+        mail_door = MailDoor(resolve=tokens.resolve, gateway_socket=config.gateway_socket)
         proxy = MeteringProxy(
             config=config, ledger=ledger, resolve=tokens.resolve, upstream=upstream,
             memory_key=tokens.memory_key, wallet=wallet,
@@ -100,8 +103,7 @@ async def main() -> None:
             connect=connectors.handle, connect_link=connectors.link,
             # Spec 031 A: the same, for the three mail tools. A gateway with
             # no Google client answers that Gmail is not offered.
-            mail=MailDoor(resolve=tokens.resolve,
-                          gateway_socket=config.gateway_socket).handle)
+            mail=mail_door.handle, mail_files=mail_door.handle_files)
         runner = web.AppRunner(proxy.build(), access_log=None)
         await runner.setup()
         await web.TCPSite(runner, config.bind_host, config.port).start()

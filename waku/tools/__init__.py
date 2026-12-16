@@ -75,6 +75,10 @@ def build_registry(conn: sqlite3.Connection, settings: Settings, memory=None,
 
             for tool in mail.make_tools(base_url, platform_token):
                 registry.register(tool)
+            # The file names a draft may carry (spec 031, the amendment of
+            # 2026-12-14). A change takes the person's yes first.
+            registry.register(mail.make_attachable_tool(settings.home, base_url,
+                                                        platform_token))
     # Web search — pairs with create_event for the multi-tool loop demo
     # ("find the World Cup games left and add them to my calendar").
     registry.register(search.make_tool())
