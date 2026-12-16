@@ -14,8 +14,9 @@ There are two setups, and `senders.configured` picks one:
 
 Each is one HTTP request through the standard library, so sending does not
 need the extra [slack] that receiving does. Both have been run against fake
-answers, never against a live workspace. Long replies are split before
-Mrkdwn conversion so no part crosses Slack's text limit.
+answers, never against a live workspace. A long reply is converted to Mrkdwn
+first and then cut at line ends, so no part crosses Slack's text limit and
+no part ends inside a mark.
 
 With your own app, a row whose target holds a "request" (spec 035) is drawn
 as Block Kit: the title, the reason and the link, the exact text to be
@@ -84,19 +85,14 @@ def _payload(message: Message, text: str) -> dict:
     return payload
 
 
-def _reply_parts(body: str) -> list[str]:
-    """Split Markdown before rendering, shrinking a part if escaping expands it."""
-    result = []
-    pending = list(reversed(parts(body, HOSTED_MAX_CHARS) or [body]))
-    while pending:
-        piece = pending.pop()
-        text = slack_mrkdwn(piece)
-        if len(text) > HOSTED_MAX_CHARS and len(piece) > 1:
-            limit = max(1, len(piece) * HOSTED_MAX_CHARS // len(text))
-            pending.extend(reversed(parts(piece, limit)))
-        else:
-            result.append(text)
-    return result
+def reply_parts(body: str) -> list[str]:
+    """The reply as Slack mrkdwn pieces of at most HOSTED_MAX_CHARS.
+
+    Convert first, then cut at line ends: `&` becomes `&amp;` and a link
+    becomes `<url|text>`, so cutting the converted text keeps both whole and
+    escaping can never push a piece over the limit. Slack marks do not span
+    lines, so a cut at a line end does not land inside one."""
+    return parts(slack_mrkdwn(body), HOSTED_MAX_CHARS) or [""]
 
 
 def make(bot_token: str, post: Post = post_json):
@@ -111,7 +107,7 @@ def make(bot_token: str, post: Post = post_json):
             return str(answer.get("ts") or ts)
         request = message.target.get("request")
         timestamp = ""
-        for index, text in enumerate(_reply_parts(message.body)):
+        for index, text in enumerate(reply_parts(message.body)):
             payload = _payload(message, text)
             if index == 0 and isinstance(request, dict):
                 payload["blocks"] = request_blocks(request)
@@ -132,9 +128,8 @@ def make_hosted(base_url: str, platform_token: str, post: Post = post_json):
     def send(message: Message) -> None:
         if message.target.get("update_ts"):
             return   # the platform has no edit route yet (spec 041)
-        body = slack_mrkdwn(message.body)
-        for start in range(0, len(body), HOSTED_MAX_CHARS):
-            answer = post(url, _payload(message, body[start:start + HOSTED_MAX_CHARS]),
+        for text in reply_parts(message.body):
+            answer = post(url, _payload(message, text),
                           {"Authorization": f"Bearer {platform_token}"})
             if not answer.get("ok"):
                 error = answer.get("error")

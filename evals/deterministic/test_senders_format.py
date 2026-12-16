@@ -177,6 +177,22 @@ def test_slack_parts_fit_after_mrkdwn_escaping_expands_the_text():
     assert "".join(payload["text"] for payload in post.payloads) == "&amp;" * 4000
 
 
+def test_slack_uniform_long_reply_parts_are_full_sized_line_end_cuts():
+    """Converting first and cutting the converted text at line ends leaves
+    no small orphan piece when the input is uniform, and cuts no mark."""
+    line = "**Calendar** has [an event](https://x.io) & more.\n"
+    post = FakePost({"ok": True, "ts": "1700.0002"})
+    slack.make("xoxb-test", post=post)(_message(line * 250, "slack", {"channel": "C1"}))
+
+    assert len(post.payloads) > 1
+    assert all(len(p["text"]) <= slack.HOSTED_MAX_CHARS for p in post.payloads)
+    assert all(len(p["text"]) > slack.HOSTED_MAX_CHARS // 2 for p in post.payloads[:-1])
+    for payload in post.payloads:
+        assert "<https://x.io|an event>" in payload["text"]
+        assert "<" in payload["text"] and payload["text"].count("<") == payload["text"].count(">")
+    assert "".join(p["text"] for p in post.payloads).count("&amp;") == 250
+
+
 def test_slack_approval_blocks_are_only_attached_to_the_first_part():
     post = FakePost()
     request = {"title": "Deploy", "why": "Ship it", "body": "Ready?", "code": "abcd1234"}
