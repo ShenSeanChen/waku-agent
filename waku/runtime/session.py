@@ -75,6 +75,18 @@ SAVE_RULE = ("\nUse save_note only when the user asks you to remember or save so
              "what the user only mentions.")
 
 
+def team_space_line(search_tool: str) -> str:
+    """Spec 039 follow-up (2026-12-15): Waku Memory holds the team spaces the
+    person belongs to, and the model did not know it. Asked for people "in
+    Sean's network", a new member's agent went to paid people search instead
+    of the 7,412 connections already shared into that space."""
+    return (f"\nWaku Memory also holds every team space this person belongs to: what "
+            f"teammates shared there (their notes, contacts, network) is searchable "
+            f"with {search_tool}. When asked about a teammate's network, contacts, "
+            f"projects or anything a team may have stored, search with {search_tool} "
+            f"first, before any web or paid tool.")
+
+
 def one_tool_line(remember_tool: str) -> str:
     """Spec 022: the line that keeps the model to one save tool while Waku
     Memory's own remember tool is also offered to it."""
@@ -109,6 +121,7 @@ class Session:
         # MCP bridge is up; while it is set, one line steers the model to
         # save_note, so one turn does not save the same fact with both tools.
         self.remember_tool: str | None = None
+        self.search_tool: str | None = None
         # Spec 039 B3: the part of the latest build_system that does not
         # change from turn to turn, which the hosted loop caches.
         self.stable_prefix = ""
@@ -147,6 +160,8 @@ class Session:
 
         if self.remember_tool:
             parts.append(one_tool_line(self.remember_tool))
+        if self.search_tool:
+            parts.append(team_space_line(self.search_tool))
         self.stable_prefix = "\n".join(parts)
 
         # The agent runs on your laptop, so it should know your laptop's clock.

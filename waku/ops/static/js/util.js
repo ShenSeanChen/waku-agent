@@ -16,13 +16,31 @@ const esc = s => (s??"").toString().replace(/[&<>"']/g,
 // --- tiny markdown renderer for chat replies (no dependency, XSS-safe: we
 // escape first, then apply a small set of transforms the LLM actually uses:
 // bold/italic/code, links, ordered/unordered lists, and tables).
+// A bare address the model wrote without markdown: https://..., www..., or a
+// domain with a path such as linkedin.com/in/someone. Not after "@" (an
+// email) or inside another word. 2026-12-15: a list of LinkedIn profiles
+// came back as plain text nobody could click.
+const BARE_URL = /(^|[^@\w.\/-])((?:https?:\/\/|www\.)[^\s<]+|(?:[a-z0-9-]+\.)+(?:com|io|ai|org|net|one|co|dev|app|me|so|xyz|gg|us|uk)\/[^\s<]*)/gi;
+function autolink(s){
+  return s.replace(BARE_URL, (m, lead, raw) => {
+    const url = raw.replace(/[.,;:!?)\]]+$/, "");
+    const rest = raw.slice(url.length);
+    const href = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+    return `${lead}<a href="${href}" target="_blank" rel="noopener">${url}</a>${rest}`;
+  });
+}
 function mdInline(s){   // s is already HTML-escaped
-  return s
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|message:\/\/[^\s)]+)\)/g,
-             (m, text, url) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`)
+  // Links first, then parked behind a marker, so the emphasis rules below
+  // never reach the "_" or "*" inside an address.
+  const links = [];
+  const park = html => `\u0000${links.push(html) - 1}\u0000`;
+  return autolink(s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|message:\/\/[^\s)]+)\)/g,
+             (m, text, url) => park(`<a href="${url}" target="_blank" rel="noopener">${text}</a>`)))
+    .replace(/<a [^>]*>[^<]*<\/a>/g, park)
     .replace(/\*\*([^*]+?)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*_`])[*_]([^*_`\s][^*_`]*?)[*_](?![\w*])/g, "$1<em>$2</em>")
-    .replace(/`([^`]+?)`/g, "<code>$1</code>");
+    .replace(/`([^`]+?)`/g, "<code>$1</code>")
+    .replace(/\u0000(\d+)\u0000/g, (m, n) => links[+n]);
 }
 function renderMarkdown(text){
   const lines = esc(text).split(/\r?\n/);
