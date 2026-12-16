@@ -140,8 +140,8 @@ baseline.
 **Whiteboards.** `docs/whiteboards/` holds only boards that explain this
 codebase. A board drawn for a video stays private: its `.excalidraw` source
 and the script that draws it live outside the repo, and the lab topic commits
-PNG screenshots only, in `screenshots/`. `lab/kimi-k3/` and `lab/pi-agent/`
-predate this rule. The drawing toolkit is `scripts/whiteboard/`, and it never
+PNG screenshots only, in `screenshots/`. `lab/pi-agent/`
+predates this rule. The drawing toolkit is `scripts/whiteboard/`, and it never
 ships.
 
 **What stays out of the repo:** video scripts, subtitles and shot-by-shot

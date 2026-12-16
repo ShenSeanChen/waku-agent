@@ -131,6 +131,8 @@ def build(events: list[tuple[str, dict]], *, turn_id: str, model: str, provider:
             call_kind = _name(ev.get("kind")) or "loop"
             calls[call_kind] = calls.get(call_kind, 0) + 1
         elif kind == "tool":
+            if ev.get("skipped") is True:
+                continue   # a search before the turn that never ran to the end
             name = ev.get("tool") if isinstance(ev.get("tool"), str) else ""
             if name in SEARCH_TOOLS:
                 searches.append(_search(SEARCH_TOOLS[name], ev))

@@ -11,11 +11,14 @@
      Served by dashboard.py at /embed/chat, which fills in data-embed-origins:
      the only origins this page will ever postMessage to (js/embed.js), and
      the html tag's theme: data-theme="light|dark" when the address
-     carried ?theme=, so the first paint is the console's (spec 040 T). The
+     carried ?theme=, so the first paint is the console's (spec 040 T), and
+     data-waku-client: waku-web/<agent version>, which sendChat (render.js)
+     sends as X-Waku-Client so Waku Memory files the turn under the web
+     console (waku-memory spec 117). The
      markup is index.html's #dock with the parts that need the rest of the
      dashboard left out: no collapse button, no mic (voice is local only), and
      no inline script, so the page runs only the files below. -->
-<body class="embed" data-embed-origins="@@EMBED_ORIGINS@@">
+<body class="embed" data-embed-origins="@@EMBED_ORIGINS@@" data-waku-client="@@WAKU_CLIENT@@">
 <aside id="dock">
   <div class="sesshead" style="padding:8px 2px 0">
     <button class="btn btn-secondary btn-sm sessbtn" onclick="newChat()">+ New chat</button>

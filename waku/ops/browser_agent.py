@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from datetime import UTC, datetime
 
 from waku.config import load_settings
@@ -105,7 +106,46 @@ def follow_connectors() -> None:
     now = _ready_servers()
     if _connectors is not None and now != _connectors:
         rebuild()
+    elif missing_servers(_agent, now) and _retry_due():
+        # A server that should connect without a browser did not, when the
+        # agent was built: Waku Memory mid-deploy or slow to wake. The agent
+        # is built once per container, so without this it kept no memory
+        # tools for the container's whole life, and the model went to paid
+        # people search instead of the team space (2026-12-15, a new member
+        # of a team space).
+        print(f"(hosted) not connected: {', '.join(sorted(missing_servers(_agent, now)))}; "
+              "building the agent again", flush=True)
+        rebuild()
     _connectors = now
+
+
+# At most one reconnect attempt this often, so a server that is down does not
+# cost every message a full connect timeout.
+RECONNECT_EVERY_SECONDS = 60.0
+_last_retry = 0.0
+
+
+def _retry_due() -> bool:
+    global _last_retry
+    now = time.monotonic()
+    if _last_retry and now - _last_retry < RECONNECT_EVERY_SECONDS:
+        return False
+    _last_retry = now
+    return True
+
+
+def missing_servers(agent, ready) -> frozenset[str]:
+    """The servers in `ready` that the agent's live bridge has no session
+    with. Only Waku Memory counts: another service's tools wait for
+    load_tools, and its own sign-in flow already says when it is not there."""
+    from waku.tools.waku_memory import NAME
+
+    if NAME not in ready:
+        return frozenset()
+    bridge = getattr(agent, "mcp_bridge", None)
+    if bridge is not None and bridge.connected(NAME):
+        return frozenset()
+    return frozenset({NAME})
 
 
 def get_agent():
@@ -124,6 +164,31 @@ def get_agent():
         _dashboard_session = resume_or_new_session(conn)
         _agent.session.switch(_dashboard_session)
     return _agent
+
+
+def warm_up() -> None:
+    """Build the shared agent now and run its Waku Memory warm-up search
+    (spec 039 G1), for a hosted container as it starts. A container starts
+    because someone is about to chat (POST /v1/warm, a sign-in or a turn),
+    so building the agent then costs nothing a person would not pay anyway,
+    and it connects the MCP servers before the first turn instead of during
+    it. The first search after Waku Memory has been idle took 3.1 to 4.6 s
+    on 2026-12-04, past the turn's wait; the warm-up pays that here.
+
+    The agent is built under `agent_lock`, the way a chat builds it; the
+    search runs after the lock is released, so a chat that arrives meanwhile
+    is not held behind it. Never raises: a failed warm-up leaves the first
+    chat to build the agent, as before."""
+    import logging
+
+    try:
+        with agent_lock:
+            agent = get_agent()
+        took = agent.warm_memory()
+        if took is not None:
+            print(f"Waku Memory warm-up search took {took:.2f}s", flush=True)
+    except (Exception, SystemExit):  # get_client raises SystemExit
+        logging.getLogger(__name__).exception("the agent warm-up failed")
 
 
 def maybe_rotate_session(agent) -> None:

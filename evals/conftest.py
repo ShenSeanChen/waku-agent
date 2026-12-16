@@ -25,3 +25,12 @@ os.environ["SLACK_BOT_TOKEN"] = ""
 # maintainer with Ollama running would see Local as set up, and CI would not.
 # Off for every test; test_local_server_answers.py turns it on for itself.
 os.environ["WAKU_LOCAL_PROBE"] = "0"
+
+# Graph workflows add a model call to some turns, so a maintainer whose .env
+# turns them on saw test_browser_agent.py fail while CI passed. Off for every
+# test; a test of the workflows turns them on for itself.
+os.environ["WAKU_GRAPH_WORKFLOWS"] = ""
+
+# DeepEval reports usage to its maker unless told not to. The judge evals are
+# the only code here that imports it, and nothing in this repo phones home.
+os.environ["DEEPEVAL_TELEMETRY_OPT_OUT"] = "YES"

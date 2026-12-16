@@ -9,7 +9,7 @@
 
 Meet **Waku** — a local-first personal assistant that shows the five pillars behind every
 serious agent: **Harness · Loop · Memory · Eval/LLM-Ops · Always-on**. No frameworks hiding the good parts.
-Built by [seanchen.io](https://seanchen.io).
+Built by [seanchen.io](https://seanchen.io/git).
 
 - **Local-first.** Your memory is one SQLite file. Open it. Read it. It's yours.
 - **Memory is the hero.** Semantic + episodic + procedural — with a gate that decides *whether*
@@ -34,7 +34,7 @@ Built by [seanchen.io](https://seanchen.io).
 - [AI Agent Harness & Loop Engineering in 19 min](https://www.youtube.com/watch?v=GrNbuWWJYiI): the concepts behind the first chart.
 - [The 20-min code walkthrough](https://www.youtube.com/watch?v=rvRyBhILrls&list=PLE9hy4A7ZTmpGq7GHf5tgGFWh2277AeDR&index=42): the loop, the memory pillars, the evals, the Telegram gateway and the "Waku Waku" wake word, live.
 
-**[Waku Memory](https://www.waku.one)** — the same memory in Claude Code, Codex, Grok Bot and this agent: [waku.one](https://www.waku.one) · [docs](https://www.waku.one/docs)
+**[Waku Memory](https://waku.one/gh)** — the same memory in Claude Code, Codex, Grok Bot and this agent: [waku.one](https://waku.one/gh) · [docs](https://www.waku.one/docs)
 
 [YouTube](https://www.youtube.com/@SeanAIStories) · [X](https://x.com/ShenSeanChen) · [LinkedIn](https://linkedin.com/in/shen-sean-chen) · [Instagram](https://www.instagram.com/sean_ai_stories) · [TikTok](https://www.tiktok.com/@sean_ai_stories) · [Discord](https://discord.gg/ebbdvSCXqu) ·
 [哔哩哔哩](https://space.bilibili.com/479332937) · [小红书](https://www.xiaohongshu.com/user/profile/5cf02cfb0000000005014371) · [抖音](https://www.douyin.com/user/MS4wLjABAAAAWCkd62_e8q4n-S34LIL04HsYN3m03l8MFdVYZToojP8)
@@ -82,14 +82,14 @@ file: `~/.waku/state.db`, the same from every folder.
 **Use the model you already pay for.** Anthropic (default), OpenAI, Gemini, DeepSeek, MiniMax,
 Kimi, GLM, OpenRouter (one key, hundreds of hosted models), OpenCode Zen, or OpenCode Go —
 set `WAKU_PROVIDER=`, paste the key, done. One dialect in the loop;
-a [~60-line adapter](waku/loop/models.py) handles the rest.
+an [adapter](waku/loop/models.py) handles the rest.
 
 New to it? **[Getting started](docs/getting-started.md)** walks the whole setup, with a check
 at the end of every step.
 
 ## Connect Waku Memory
 
-Waku's own memory is local. **[Waku Memory](https://www.waku.one)** is the hosted memory you
+Waku's own memory is local. **[Waku Memory](https://waku.one/gh)** is the hosted memory you
 share across agents: save something in Claude Code, recall it here.
 
 ```bash

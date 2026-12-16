@@ -138,7 +138,7 @@ function applyConsoleTheme(t){
 }
 
 // --- what the page around us may ask (waku-memory spec 040 P2, T, V) --------
-// Three messages, and only these three:
+// Three message types, and only these three:
 //   {"source": "waku-console", "type": "new-chat"}: waku.one's own "New chat"
 //     starts one here, through the same newChat() as "+ New chat". A chat
 //     that is already empty is left as it is.
@@ -153,13 +153,21 @@ function applyConsoleTheme(t){
 //     mouth. `since` is the only value that reaches the sentence, and only as
 //     a time this page parsed and wrote back itself: an ISO-8601 timestamp
 //     with a zone, within the last 90 days, not in the future.
+//   {"source": "waku-console", "type": "ask", "prompt": "joined-space"}: the
+//     welcome waku.one shows a person who joined a team space by invitation
+//     (waku-memory, Sean 2026-12-15). Sends ONE fixed sentence the same way,
+//     and carries no value at all: a `since` on it is ignored.
 // Accepted ONLY from window.parent, and only when its origin is on the
 // allowlist this page was served with: never from "*", never from this
 // frame's own origin, never from another window. Every other message is
 // ignored, a theme other than exactly "light" or "dark" included, and an ask
 // with an unknown prompt id or a bad `since`.
+// Each prompt id maps to its sentence, and says whether it takes a `since`.
 const ASK_PROMPTS = {
-  "brief-new": since => "Brief me on what's new in my Waku Memory since " + since + ".",
+  "brief-new": {since: true,
+    sentence: since => "Brief me on what's new in my Waku Memory since " + since + "."},
+  "joined-space": {since: false,
+    sentence: () => "I just joined a team space in Waku Memory. Tell me what is in it, with one example memory and one question I could ask you about it."},
 };
 const ASK_SINCE_DAYS = 90;
 const ASK_SKEW_MS = 5 * 60 * 1000;   // a console clock a little ahead is not "the future"
@@ -178,8 +186,10 @@ function askSince(value, now){
 // The sentence an ask sends, or null for anything this page does not know.
 function askSentence(data, now){
   if (typeof data.prompt !== "string" || !Object.prototype.hasOwnProperty.call(ASK_PROMPTS, data.prompt)) return null;
+  const ask = ASK_PROMPTS[data.prompt];
+  if (!ask.since) return ask.sentence();
   const since = askSince(data.since, now);
-  return since ? ASK_PROMPTS[data.prompt](since) : null;
+  return since ? ask.sentence(since) : null;
 }
 
 // A new chat, then the sentence through sendChat, which waits for the new

@@ -874,6 +874,7 @@ def test_the_container_never_sees_the_cookie_or_any_other_credential(wired):
 @pytest.mark.parametrize(("sent", "seen"), [
     ("waku-ios/1.2.2", "waku-ios/1.2.2"),
     ("waku-web/3f9c2ab", "waku-web/3f9c2ab"),
+    ("waku-watch/1.0", "waku-watch/1.0"),
     (None, None),
     ("evil-bot/1.0", None),
     ("waku-ios/" + "9" * 41, None),
@@ -881,7 +882,7 @@ def test_the_container_never_sees_the_cookie_or_any_other_credential(wired):
 ])
 def test_the_app_name_reaches_the_container_only_when_well_formed(wired, sent, seen):
     """Waku-memory spec 108: X-Waku-Client goes in for attribution, and only
-    in the exact shape `waku-(ios|android|web)/<version>`."""
+    in the exact shape `waku-(ios|android|web|slack|watch)/<version>`."""
     async def run():
         await wired.start()
         host, cookie = await signed_in_on_the_tenant_host(wired)

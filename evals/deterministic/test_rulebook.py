@@ -218,8 +218,8 @@ def test_ci_table_names_real_checks():
     assert not missing, f"the CI table names checks that do not exist: {missing}"
 
 
-# Topics whose board sources reached main before sources went private.
-BOARD_SOURCES_PREDATE_RULE = {"kimi-k3", "pi-agent"}
+# The topic whose board sources reached main before sources went private.
+BOARD_SOURCES_PREDATE_RULE = {"pi-agent"}
 
 
 def test_lab_topics_commit_screenshots_not_board_sources():

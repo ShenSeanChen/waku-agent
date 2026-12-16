@@ -13,7 +13,15 @@ ever read or charge that person (waku-memory spec 040 D1):
            (`charged`), or None when that is not known; the turn receipt
            adds them up (turns.py).
 
-Neither ever blocks or fails a model call. An unreachable Waku Memory leaves
+And one report, made the same way (waku-memory spec 117):
+
+  refused  POST <api>/agent-usage/refused, no body, when the proxy refuses a
+           call because the person's credits are used up. Waku Memory answers
+           204 and records the refusal. Sent once, in the background, never
+           retried: a lost report costs one row on an admin chart, and a
+           retried one could count one refusal twice.
+
+None of them ever blocks or fails a model call. An unreachable Waku Memory leaves
 the $1 cap as the only limit, which is where the free tier started.
 
 A cached balance goes stale the moment this proxy charges the person, and a
@@ -133,6 +141,27 @@ class WakuMemoryWallet:
         self._pending.add(task)
         task.add_done_callback(self._pending.discard)
         return task
+
+    def refused(self, key: str, *, client: str = "") -> asyncio.Task:
+        """Tell Waku Memory the person was refused for credits, in the
+        background. The refusal the person gets never waits for this."""
+        task = asyncio.get_running_loop().create_task(self._refused(key, client_name(client)))
+        self._pending.add(task)
+        task.add_done_callback(self._pending.discard)
+        return task
+
+    async def _refused(self, key: str, client: str) -> None:
+        headers = {"Authorization": f"Bearer {key}"}
+        if client:
+            headers[HEADER] = client
+        try:
+            async with self._session.post(
+                    f"{self._api}/agent-usage/refused", headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=TIMEOUT_SECONDS)) as response:
+                if response.status >= 300:
+                    _LOG.info("refusal report answered %s", response.status)
+        except Exception as exc:   # a report never fails anything
+            _LOG.info("refusal report failed: %s", exc)
 
     def _forget(self, key: str, sent: _Sent) -> None:
         """A charge Waku Memory never took holds no credits."""

@@ -219,3 +219,48 @@ def test_a_charge_carries_the_chat_turn_only_when_well_formed(monkeypatch):
     _serve({("POST", "/agent-usage"): usage}, test)
     assert seen == {"a": "t_0123456789abcdef", "b": "t_0123456789abcdef",
                     "none": None, "bad": None}
+
+
+# --- waku-memory spec 117: the refusal report ------------------------------------
+
+def test_a_refusal_is_reported_once_with_the_key_the_app_and_no_body():
+    seen: list[tuple[str, str | None, bytes]] = []
+
+    async def refused(request):
+        seen.append((request.headers["Authorization"], request.headers.get("X-Waku-Client"),
+                     await request.read()))
+        return web.Response(status=204)
+
+    async def test(wallet, clock):
+        await wallet.refused(KEY, client="waku-slack/0.1.19")
+        await wallet.refused(KEY, client="curl/8.0")
+        await wallet.refused(KEY)
+
+    _serve({("POST", "/agent-usage/refused"): refused}, test)
+    assert seen == [(f"Bearer {KEY}", "waku-slack/0.1.19", b""),
+                    (f"Bearer {KEY}", None, b""),
+                    (f"Bearer {KEY}", None, b"")]
+
+
+def test_a_refusal_report_that_fails_is_dropped_not_retried_and_never_raises():
+    calls: list[int] = []
+
+    async def broken(request):
+        calls.append(1)
+        return web.Response(status=500)
+
+    async def test(wallet, clock):
+        assert await wallet.refused(KEY) is None
+        assert await wallet.refused(KEY) is None
+
+    _serve({("POST", "/agent-usage/refused"): broken}, test)
+    assert calls == [1, 1]   # one POST per refusal, none retried
+
+
+def test_an_unreachable_waku_memory_never_fails_the_report():
+    async def run():
+        async with aiohttp.ClientSession() as session:
+            wallet = WakuMemoryWallet(session, "http://127.0.0.1:1")
+            return await wallet.refused(KEY, client="waku-web/0.1.19")
+
+    assert asyncio.run(run()) is None

@@ -553,6 +553,16 @@ const tellWatchers = ev => turnWatchers.forEach(w => { try { w(ev); } catch(e){}
 // this holds that request. The server sends a message to whichever
 // conversation is active, so sendChat waits for it to settle before posting.
 let sessionChange = null;
+// The embedded chat (embed.html) carries data-waku-client, waku-web/<version>,
+// and sends it as X-Waku-Client so Waku Memory files the turn under the web
+// console (waku-memory spec 117). The dashboard's own page carries none and
+// sends none.
+function chatHeaders(){
+  const headers = {"Content-Type":"application/json"};
+  const named = document.body && document.body.dataset ? document.body.dataset.wakuClient : "";
+  if (named) headers["X-Waku-Client"] = named;
+  return headers;
+}
 async function sendChat(fromInput){
   const input = fromInput || document.getElementById("msg") || document.getElementById("dmsg");
   const text = (input && input.value || "").trim();
@@ -568,7 +578,7 @@ async function sendChat(fromInput){
   try {
     if (sessionChange) await sessionChange;   // a new chat is still opening
     const res = await fetch("/api/chat/stream", {method:"POST",
-      headers:{"Content-Type":"application/json"}, body:JSON.stringify({message:text})});
+      headers:chatHeaders(), body:JSON.stringify({message:text})});
     noteStatus(res.status);
     // A refusal that is not a stream (an ended session answers 401 with a
     // JSON body) has no data: frames, so read its sentence instead of

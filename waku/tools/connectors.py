@@ -890,6 +890,25 @@ def connect(home: Path, target: str, sign_in: Callable | None = None,
     return f"{lead} {link_words(name, flow)}"
 
 
+def live_missing(spec: dict) -> bool:
+    """Whether a hosted container's running agent has no session with this
+    Waku Memory server. False whenever it cannot tell: not hosted, no agent
+    built yet, or not Waku Memory."""
+    if not hosted():
+        return False
+    from waku.tools.waku_memory import is_waku_memory
+
+    if not is_waku_memory(spec):
+        return False
+    from waku.ops import browser_agent
+
+    agent = browser_agent.current()
+    if agent is None:
+        return False
+    bridge = getattr(agent, "mcp_bridge", None)
+    return bridge is None or not bridge.connected(str(spec.get("name")))
+
+
 def status(home: Path) -> str:
     """Every server in mcp.json and whether it can be used now, read from
     this machine's files at the moment of the call. On 2026-11-18 the owner
@@ -916,8 +935,16 @@ def status(home: Path) -> str:
         name = str(spec["name"])
         listed = starter_for(spec) or (starter().get(name) if platform_relayed(spec) else None)
         title = listed["title"] if listed else name
-        if not needs_sign_in(home, spec):
+        if not needs_sign_in(home, spec) and not live_missing(spec):
             lines.append(f"{title} ({name}): connected.")
+        elif not needs_sign_in(home, spec):
+            # Signed in, but the agent holds no live session with it, so its
+            # tools are not there this turn. Said plainly: "connected" here
+            # once sent the model to paid search for a team space it could
+            # not see (2026-12-15).
+            lines.append(f"{title} ({name}): not connected right now. Its sign-in is fine, but "
+                         "the connection failed when the agent started; Waku tries again "
+                         "at the next message.")
         elif waiting is not None and waiting.name == name and waiting.link:
             lines.append(f"{title} ({name}): not connected. A sign-in link is waiting to be "
                          f"opened on the computer Waku runs on. A link works for "

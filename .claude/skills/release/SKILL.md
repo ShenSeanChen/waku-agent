@@ -26,7 +26,7 @@ description: Cut a waku-agent release when main is ahead of the last tag. Check 
 
 3. **Bump the version in one file.** Edit `__version__` in `waku/__init__.py`
    and nowhere else: `evals/deterministic/test_version.py` goes red if a second
-   home appears. Ship it as its own PR with the `ship` skill: branch, `make lint`,
+   home appears. Ship it as its own PR with the `waku-ship` skill: branch, `make lint`,
    `make gate`, `gh pr create --fill`, `gh pr checks --watch`, squash-merge.
 
 4. **Tag the merged commit.** Merging a `release/v*` PR does this through

@@ -5,7 +5,7 @@
 
 Read this before opening a PR or filing an issue: most of what is already known-broken is below, and half of it already has a fix in flight.
 
-**Last updated:** 2026-11-26
+**Last updated:** 2026-12-08
 
 ---
 
@@ -25,7 +25,7 @@ and one worker answers them one conversation at a time. A message that arrives
 during a restart is answered after it. Each reply is a row in the `outbox`
 table, and a dispatcher sends it to the Telegram chat, the Slack thread or the
 GitHub issue it answers, retrying a failed delivery four times. `send_message`
-writes a row in the same table. `schedule_task` sets a timer that fires once, or repeats every day or every weekday at a time on the person's clock (spec 033): the
+writes a row in the same table. `schedule_task` sets a timer that fires once, or repeats every day, every weekday, every week or every month at a time on the person's clock (specs 033 and 053): the
 agent names a time and a note, and `waku serve` starts a run with that note in
 the same conversation within about 5 seconds of that time. "Send me a brief every morning at 9" sets one repeating timer, and each morning's run reads the connected services, memory and the team board and sends one short message where it was asked. A tool call that writes
 to someone else waits for a yes, and so does a reply to a GitHub issue or a
@@ -42,12 +42,12 @@ workspace or repository.
 
 A connector whose sign-in has lapsed is left out of a turn instead of blocking it, and the reply names it once a day with a Sign in button (spec 038). A person connects an MCP server of their own in one step (spec 025): `waku mcp add`, a card on the Connections page, or "connect Linear" in chat under `waku serve`, which asks the owner first. The starter list holds Linear, Notion and GitHub, and `waku connections` checks the Slack tokens and names a missing scope. The sign-in to a vendor's server, the three starter servers and a Slack app made from the manifest have run against a stub sign-in and a fake Slack only, never against the live services.
 
-**4,739 deterministic evals pass offline**, with no API key; 60 more are live
+**More than 5,400 deterministic evals pass offline**, with no API key; 60 more are live
 evals that skip without one. CI runs the offline tier on every PR along with
 ruff, the skills validator, and a check that `.env.example` still matches the
 integrations registry.
 
-**0.1.8 is on PyPI and on GitHub Releases.** Pushing a `v*` tag publishes to
+**0.1.19 is on PyPI and on GitHub Releases.** Pushing a `v*` tag publishes to
 both, so the repo's "Latest" release always matches `pip install waku-agent`.
 
 **The dashboard uses the Waku Memory design system**, and `test_design_system.py` keeps it from drifting. See [context/design-system.md](context/design-system.md).
@@ -60,9 +60,8 @@ Nothing here is a surprise. If you hit one of these, the issue exists.
 
 | What | Where | Fix in flight |
 |---|---|---|
-| The model picker offers OpenAI models that 404 on use | #137 | #178 |
-| GPT-5.6 tool calls fail on Chat Completions | — | #146 |
-| OpenCode Zen fails with a rate-limit error | #112 | #113 |
+| The model picker offers OpenAI models that 404 on use | #137 | — |
+| OpenCode Zen fails with a rate-limit error | #112 | — |
 | `send_message` has no address book, so "message Alex" is refused: it takes `owner` or an address. In `waku` and `waku dashboard` it reaches only the owner and refuses anyone else, because only `waku serve` can ask for a yes | — | — |
 | A message `send_message` queues waits until `waku serve` runs, or the dashboard on your own machine, which starts the same worker, timers and dispatcher unless `WAKU_DASHBOARD_SERVE=0`; `waku` in the terminal does not send it | — | — |
 | `waku serve` can deliver a chat reply twice when it dies after the channel accepted the reply and before the row is marked `sent` | — | — |

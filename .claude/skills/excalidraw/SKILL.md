@@ -51,7 +51,6 @@ Where the board goes depends on who it is for:
   script that draws it go to `~/Developer/Excalidraw/waku-lab/<topic>/`, **never into the
   repo**. Commit only a PNG screenshot, to `lab/<topic>/screenshots/<name>.png`.
   `evals/deterministic/test_rulebook.py` fails if a `.excalidraw` file appears in a lab topic.
-See `lab/kimi-k3/build_k3_tutorial.py` for a full two-board example.
 
 ## Palette (name → fill/stroke), meaning follows Sean's color system
 

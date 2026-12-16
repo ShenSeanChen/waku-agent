@@ -63,6 +63,8 @@ from waku.tools.registry import Tool
 # Origin from it (`waku` for any name containing "waku"); a client that sends
 # no name of its own is filed under the SDK's default and shows up as `web`.
 CLIENT_NAME = "waku-agent"
+# The header that names the app a turn came from (waku/loop/models.py).
+CLIENT_HEADER = "X-Waku-Client"
 
 log = logging.getLogger(__name__)
 
@@ -220,6 +222,24 @@ class MCPBridge:
         # open one new session between them, not one each. Every call runs on
         # the bridge's one event loop, which makes an asyncio.Lock enough.
         self._reopening: dict[str, asyncio.Lock] = {}
+        # The app the current turn came from, e.g. waku-slack/0.1.19, or ""
+        # (spec 117). Sent as X-Waku-Client on every request to Waku Memory
+        # while a turn holds it; set and cleared by models.turn_client.
+        self.client_name = ""
+
+    def set_client_name(self, name: str) -> None:
+        """Label the requests to Waku Memory with the turn's app, or stop
+        labelling them with ""."""
+        self.client_name = name
+
+    async def _name_the_client(self, request) -> None:
+        """An httpx request hook on Waku Memory's connection: the turn's app
+        rides as X-Waku-Client, which the server records as the call's
+        channel. Only Waku Memory gets it; no other server is told which app
+        the person is using. Read at send time, so one long-lived session
+        carries each turn's own label."""
+        if self.client_name:
+            request.headers[CLIENT_HEADER] = self.client_name
 
     def _deadline(self, servers: list[dict]) -> float:
         """How long to wait for every server to connect.
@@ -335,6 +355,10 @@ class MCPBridge:
         client = await stack.enter_async_context(
             create_mcp_http_client(headers=headers, auth=auth)
         )
+        from waku.tools.waku_memory import is_waku_memory
+
+        if is_waku_memory(spec):
+            client.event_hooks["request"].append(self._name_the_client)
         return await stack.enter_async_context(
             streamable_http_client(url, http_client=client)
         )

@@ -137,8 +137,10 @@ at 09:00", and the run answers "I will check issue 12 on Thursday at 09:00".
 - **A timer without `repeat` fires once.** The event's external id is
   `timer:<id>`, so a process that dies between writing the event and marking
   the timer `fired` writes no second event.
-- **A timer with `repeat` is one row that stays `pending`** (spec 033).
-  `repeat` is `daily` or `weekdays`. When the timer is due, the loop writes
+- **A timer with `repeat` is one row that stays `pending`** (specs 033 and
+  053). `repeat` is `daily`, `weekdays`, `weekly` or `monthly`; a weekly or
+  monthly timer keeps the local date of its first occurrence in `anchor`, and
+  repeats on its weekday or its day of the month. When the timer is due, the loop writes
   one event whose external id is `timer:<id>:<date>`, the date in the
   person's time zone, and moves `due_at` to the next occurrence. The loop does
   this and the model does not, so a run that fails does not end the series.
@@ -356,7 +358,10 @@ When a `waku_memory` MCP server is connected, `app.py` gives consolidation a
 `remember` callable, and consolidation sends every fact it keeps to Waku Memory
 with `memory.remember` (kind `fact`, or `reference` for company research),
 right after storing it locally (spec 006). Waku's MCP client names itself `waku-agent`, which Waku Memory labels
-as Origin `waku`. The summariser also keeps research findings
+as Origin `waku`. While a turn runs, its requests to Waku Memory (and to no
+other server) also carry the turn's channel as `X-Waku-Client`, e.g.
+`waku-slack/0.1.19`, when one is known (`models.turn_client`, waku-memory
+spec 117). The summariser also keeps research findings
 (companies, products, markets, prices, launches) and flags a batch that is
 company research. Facts from a flagged batch go to scope
 `project:Company brain`; all other facts go to scope `global`. The
@@ -482,15 +487,28 @@ goes on without it.
 When the retrieval gate says a message needs memory and Waku Memory is
 connected, any turn that is not research runs one `memory.search` with the
 gate's query before the model's first call (spec 039 G1,
-`waku/memory/fetch_first.py`). The hits go into the system prompt under
-"What Waku Memory holds for this message", after the cache breakpoint, and
-the model answers in one loop call instead of spending its first call on
-asking for the search. The search is shown and counted as Used the same way
+`waku/memory/fetch_first.py`). The search joins the conversation as if the
+model had made it: after the person's message come an assistant `tool_use`
+for `waku_memory_memory_search` with the search's arguments and its
+`tool_result`, and the model answers in one loop call instead of spending
+its first call on asking for the search. Results put in the system prompt
+were not enough: on 2026-12-04 the model searched again in 12 of 21 memory
+questions. A provider off Anthropic's wire, or a model not shown the search
+tool, still gets the hits in the system prompt under "What Waku Memory holds
+for this message", after the cache breakpoint. The call is never saved to
+history or the chat log. The search is shown and counted as Used the same way
 as research's, and the model keeps its memory tools for a second search. A
-search that fails, or takes over 3 seconds, is skipped. The search waits for
+search that fails, or takes over 5 seconds, is skipped, and its `tool_start`
+still gets a closing `tool` event marked `skipped`. The search waits for
 the gate rather than running beside it: Waku Memory counts every memory a
 search returns as read, so a search started for a message that needed no
 memory would count reads nobody made.
+
+The first search after Waku Memory has been idle for a few minutes is slow
+(3.1 to 4.6 s on 2026-12-04, against 0.4 to 0.8 s right after), so a hosted
+container builds its agent as it starts and runs one warm-up search whose
+`since` is in the year 2999: it goes down the server's search path and can
+return no memory, so it counts no read.
 
 Consolidation never keeps the assistant's own operating state: a treg balance,
 credits, billing, a 402 or 429, a rate limit, a tool error or a token count

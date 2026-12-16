@@ -43,8 +43,11 @@ changes he is happy to take on your testing.
 
 ## One item at a time
 
-Never batch. One PR or issue, four sections, then **stop and wait** for his
-call. Name people and PRs in words ("@wilenWang's Connections registry"), not
+One PR or issue, four sections, then **stop and wait** for his call. The one
+batch is the docs batch: docs-only PRs you verified against the code, with CI
+green, go in one table that Sean approves with a single yes. Code never goes
+in it. Route every PR first (focused, docs batch, salvage, or close) as
+`docs/context/maintainers.md` describes. Name people and PRs in words ("@wilenWang's Connections registry"), not
 bare numbers — he has said plainly that a wall of numbered items is unreadable:
 *"my human brain doesn't have a long context."*
 

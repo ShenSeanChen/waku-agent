@@ -27,13 +27,13 @@ In a checkout, `uv run waku …` needs no venv activation. Three ways to run it:
 | `source .venv/bin/activate` → `waku dashboard` | activate once, bare `waku` all session |
 | `uv tool install .` → `waku dashboard` | install `waku` **globally**, forever |
 
-**Check:** `waku connections` prints a list of integrations.
+**Check:** Run `waku connections` after installing from PyPI, or
+`uv run waku connections` from a source checkout. The command lists integrations.
 
 ## 2. Add one key
 
-```bash
-cp .env.example .env
-```
+Create a `.env` file in the folder where you run Waku. If you cloned the
+repository, you can copy its `.env.example` to get started.
 
 Set `WAKU_PROVIDER=` and paste that provider's key. Anthropic is the default;
 OpenAI, Gemini, DeepSeek, MiniMax, Kimi, GLM, xAI, OpenRouter, Groq, Amazon
@@ -67,9 +67,11 @@ WAKU_PROVIDER=local waku
 Your words stay on your machine. With Ollama running at its usual address,
 the Models page shows Local as set up without anything typed: Waku asks
 `http://localhost:11434/v1/models` whether a server answers, on this computer
-only and at most every 30 seconds. `WAKU_LOCAL_PROBE=0` turns that off. LM Studio, llama.cpp's server and vLLM work
-the same way: set `WAKU_LOCAL_BASE_URL` to the server's address, for example
-`http://localhost:1234/v1` for LM Studio. The model must support tool calls,
+only and at most every 30 seconds. `WAKU_LOCAL_PROBE=0` turns that off. LM Studio, llama.cpp's server, vLLM
+and Rapid-MLX work the same way: set `WAKU_LOCAL_BASE_URL` to the server's
+address, for example `http://localhost:1234/v1` for LM Studio. On a Mac with
+Apple Silicon, `rapid-mlx serve qwen3.5-4b-4bit --port 8000` serves a model
+that can call tools at `http://localhost:8000/v1`. The model must support tool calls,
 because every Waku turn offers tools; `llama3` does not, and the server
 refuses the turn.
 

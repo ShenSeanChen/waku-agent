@@ -36,6 +36,8 @@ def _tagged() -> tuple[TurnTagged, _Messages]:
     ("waku-ios/1.2.2", "waku-ios/1.2.2"),
     ("waku-android/2.0.0-beta.1", "waku-android/2.0.0-beta.1"),
     ("waku-web/3f9c2ab", "waku-web/3f9c2ab"),
+    ("waku-slack/0.1.19", "waku-slack/0.1.19"),   # spec 117
+    ("waku-watch/1.0", "waku-watch/1.0"),         # spec 117
     ("", ""),
     (None, ""),
     ("waku-mac/1.0", ""),

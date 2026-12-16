@@ -21,6 +21,8 @@ import json
 import os
 import re
 import tomllib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -419,14 +421,46 @@ PLATFORM = "waku-platform"
 # Which first-party app the turn came from (waku-memory spec 108), e.g.
 # `waku-ios/1.2.2`. The hosted gateway passes it in only when well-formed;
 # it is checked again here and at the proxy, and used for nothing but the
-# harness on Waku Memory's usage row. Same shape as hosted/core/client.py.
+# channel on Waku Memory's usage and MCP rows. Same shape as
+# hosted/core/client.py. Spec 117 adds `waku-slack` (a Slack turn, named by
+# the always-on worker) and `waku-watch`.
 CLIENT_HEADER = "X-Waku-Client"
-_CLIENT_SHAPE = re.compile(r"waku-(ios|android|web)/[\w.\-]{1,40}", re.ASCII)
+_CLIENT_SHAPE = re.compile(r"waku-(ios|android|web|slack|watch)/[\w.\-]{1,40}", re.ASCII)
 
 
 def client_name(value: str | None) -> str:
     """The X-Waku-Client value when it is well-formed, else ""."""
     return value if value and _CLIENT_SHAPE.fullmatch(value) else ""
+
+
+@contextmanager
+def turn_client(agent, value: str | None) -> Iterator[str]:
+    """Label one turn with the app it came from, for as long as it runs.
+
+    Two things carry the label, and each holds it in its own `client_name`:
+    the `waku-platform` model client (TurnTagged), which sends it on every
+    model call to the metering proxy, and the MCP bridge, which sends it on
+    every request to Waku Memory (spec 117). Either may be missing: a local
+    provider has no TurnTagged, and an agent without Waku Memory has no
+    bridge. A malformed value labels nothing. Both are cleared when the turn
+    ends, so a later turn is never labelled by an earlier one."""
+    name = client_name(value)
+    holders = [h for h in (getattr(agent, "client", None), getattr(agent, "mcp_bridge", None))
+               if isinstance(h, TurnTagged) or hasattr(h, "set_client_name")]
+    for holder in holders:
+        _label(holder, name)
+    try:
+        yield name
+    finally:
+        for holder in holders:
+            _label(holder, "")
+
+
+def _label(holder, name: str) -> None:
+    if isinstance(holder, TurnTagged):
+        holder.client_name = name
+    else:
+        holder.set_client_name(name)
 
 
 class _TaggedMessages:

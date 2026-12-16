@@ -13,6 +13,33 @@ how the system works is what we push back on.
 covers your kind of change, and it lists exactly what CI blocks. If you work with a coding
 agent, it reads AGENTS.md on its own.
 
+## What we value most
+
+We review PRs in this order, so work near the top gets a faster answer:
+
+1. **Bug fixes**: crashes, wrong behaviour, lost data.
+2. **Channels and memory**: Slack, WhatsApp, Telegram, email, and Waku Memory. Waku is an
+   always-on assistant for a person or a team, so these are what people run every day.
+3. **Cross-platform fixes**: macOS, Linux, Windows and WSL2.
+4. **Security hardening**: prompt injection, path traversal, a secret that could leak.
+5. **Skills**: see below. A skill needs no Python.
+6. **New tools and providers**: see "Code contributions".
+7. **Documentation**: a wrong command, a stale line, a missing step.
+
+## Search before you build
+
+Duplicates are common here. Before you write anything, search open **and** merged PRs and
+issues for your topic:
+
+```bash
+gh search issues --repo ShenSeanChen/waku-agent "<your terms>"
+gh search prs --repo ShenSeanChen/waku-agent --state all "<your terms>"
+```
+
+If an open PR already fixes it, review that PR instead of opening a second one. If someone
+filed the issue and offered to fix it, leave it to them for a few days, or ask on the issue
+first.
+
 ## The easiest contribution: a skill (no Python needed)
 
 1. Copy [`skills/TEMPLATE.md`](skills/TEMPLATE.md) to `skills/community/<your-skill>/SKILL.md`
@@ -59,6 +86,9 @@ Before you write code, find two things:
 - CI runs ruff, the skills validator, the `.env.example` check and every deterministic eval.
   The judge evals need an API key, so CI does not run them; `make gate` does, if you have a key.
 - The PR template asks how you tested your change. The review will ask too.
+- Sign the [contributor license agreement](CLA.md) once, on your first PR: post the
+  sentence in its section 8 as a comment. You keep your copyright. The agreement lets the
+  maintainers release your contribution under any license, and a PR does not merge without it.
 
 ## Scope — what we'll say no to, kindly
 
@@ -96,10 +126,15 @@ installs waku has to carry.
 - **CI runs on your PR** — if it's your first contribution, GitHub needs a
   maintainer to approve the run. If it seems stuck, say so on the PR; that
   delay is ours, not yours.
+- **We may finish your PR ourselves.** When a PR fixes a real problem and needs a small
+  change, a maintainer may push that change to your branch and merge your PR, or land your
+  commit in a maintainer PR with you kept as its author. Either way the commit carries your
+  name, and you show up as a contributor. We say so on your PR when we do it.
 
 ## Community
 
-Questions, show-and-tell, pair-debugging: [Discord](https://discord.gg/ebbdvSCXqu). By
-contributing you agree your work is licensed under the repo's MIT license. The brand assets
+Questions, show-and-tell, pair-debugging: [Discord](https://discord.gg/ebbdvSCXqu). Your
+contribution is released under the license of the directory it lands in: Elastic License 2.0
+for `hosted/` ([hosted/LICENSE](hosted/LICENSE)), MIT for everything else. The brand assets
 listed in [LICENSE-BRAND](LICENSE-BRAND) — the design system and the Waku mark — are not
 MIT and are not open for reuse outside waku-agent.
