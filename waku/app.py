@@ -110,6 +110,8 @@ class Waku:
         # The name comes from the registry, so the line is only there while the
         # model is really offered the tool.
         self.session.remember_tool = remember_tool.name if remember_tool is not None else None
+        search_tool = self.tools.get(tool_name(self.mcp_bridge, "memory.search") or "")
+        self.session.search_tool = search_tool.name if search_tool is not None else None
         self.tracer = Tracer(self.settings)
         # Spec 021: the hooks of every enabled plugin. None without a plugin
         # that has hooks, or without the bridge their servers live on.

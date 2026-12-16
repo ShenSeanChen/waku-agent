@@ -14,9 +14,12 @@ It names no process and no table, because the model repeats what it is given
 of this machine, which is the person's. The tool refuses a time in the past
 and a time more than one year away.
 
-Without `repeat` a timer fires once. With `repeat` (spec 033) it is `daily` or
-`weekdays`: `when` is the first time it fires, and the time on the person's
-clock at `when` is the time of every later day. The timer loop sets the next
+Without `repeat` a timer fires once. With `repeat` (specs 033 and 053) it is
+`daily`, `weekdays`, `weekly` or `monthly`: `when` is the first time it fires,
+and the time on the person's clock at `when` is the time of every later
+occurrence. A weekly timer repeats on the weekday of `when`, and a monthly
+timer on its day of the month; a day that a month lacks falls on that month's
+last day. The timer loop sets the next
 occurrence itself (waku/alwayson/timers.py), so the model sets a repeating
 timer once and never again. A daily brief is such a timer whose note starts
 with "Daily brief": the run it wakes is given the steps of the brief
@@ -87,8 +90,8 @@ def make_tool(home: Path, session_id: Callable[[], str] | None = None,
         if not note:
             return "Not set: the note is empty. Say what to do when the timer is due."
         if repeat and repeat not in timers.REPEATS:
-            return (f"Not set: `repeat` is 'daily' or 'weekdays', and '{repeat}' is neither. "
-                    "Leave it out for a timer that fires once.")
+            return ("Not set: `repeat` is 'daily', 'weekdays', 'weekly' or 'monthly', and "
+                    f"'{repeat}' is none of them. Leave it out for a timer that fires once.")
         current = (now or outbox.utc_now)()
         if due <= current:
             return (f"Not set: {when} is in the past. It is now "
@@ -101,10 +104,12 @@ def make_tool(home: Path, session_id: Callable[[], str] | None = None,
             # machine that does not say its zone's name gives its offset.
             zone = (timers.zone_name(tz) if tz else timers.local_zone_name()
                     or timers.zone_name(due.tzinfo))
-            if not timers.repeats_on(due.astimezone(timers.zone_of(zone)).date(), repeat):
-                # "Every weekday at 9" said on a Friday evening starts on Monday.
-                due = timers.next_occurrence(
-                    due, repeat, f"{due.astimezone(timers.zone_of(zone)):%H:%M}", zone)
+            local = due.astimezone(timers.zone_of(zone))
+            # A weekly or monthly timer repeats on the day of `when`, which
+            # therefore always matches. "Every weekday at 9" said on a Friday
+            # evening starts on Monday.
+            if not timers.repeats_on(local.date(), repeat, local.date().isoformat()):
+                due = timers.next_occurrence(due, repeat, f"{local:%H:%M}", zone)
 
         # The woken run answers in the conversation this run came from. A
         # timer set in the terminal or the dashboard has no such address, so
@@ -151,7 +156,9 @@ def make_tool(home: Path, session_id: Callable[[], str] | None = None,
             "something done or checked later ('on Thursday', 'in two hours', 'tomorrow "
             "morning'). " + _FORM + ", in the user's time zone; work it out from the "
             "current date and time. Without `repeat` the timer fires once. With "
-            "`repeat` it fires every day or every weekday at the time of day in `when`, "
+            "`repeat` it fires every day, every weekday, every week on the weekday of "
+            "`when`, or every month on the day of the month of `when`, at the time of "
+            "day in `when`, "
             "and `when` is the first time: set a repeating timer once and never again. "
             "Write the note for your later self: it is all you will be told. For a "
             "regular brief ('send me a brief every morning at 9') set one repeating "
@@ -166,7 +173,8 @@ def make_tool(home: Path, session_id: Callable[[], str] | None = None,
                 "note": {"type": "string",
                          "description": "What to do or check then, with every name and "
                                         "number it needs"},
-                "repeat": {"type": "string", "enum": ["daily", "weekdays"],
+                "repeat": {"type": "string",
+                           "enum": ["daily", "weekdays", "weekly", "monthly"],
                            "description": "Leave out for a timer that fires once"},
             },
             "required": ["when", "note"],

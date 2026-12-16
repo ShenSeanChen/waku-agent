@@ -15,9 +15,12 @@ another process, the dashboard for example, is found at the next look, at most
   fired     its event is in the inbox
   cancelled someone cancelled it before its time (waiting.py)
 
-A REPEATING TIMER (spec 033) is one row that never leaves `pending`. Its
-`repeat` is `daily` or `weekdays`, `local_time` is the wall-clock time it
-fires at ("09:00") and `zone` is the person's time zone ("Europe/Madrid").
+A REPEATING TIMER (specs 033 and 053) is one row that never leaves `pending`.
+Its `repeat` is `daily`, `weekdays`, `weekly` or `monthly`, `local_time` is
+the wall-clock time it fires at ("09:00"), `zone` is the person's time zone
+("Europe/Madrid") and, for `weekly` and `monthly`, `anchor` is the local date
+of the first occurrence ("2027-01-28"), whose weekday or day of the month is
+the day of every later one.
 When it is due, the loop writes one event and moves `due_at` to the next
 occurrence. The loop does this itself and the model is never asked to, so a
 run that fails, parks or says nothing cannot end the series. Because the row
@@ -35,12 +38,16 @@ and the report a hosted container gives before it stops (handover.next_work).
   daylight saving            the next occurrence is worked out from the local
                              date and time in the zone, never by adding 24
                              hours, so 09:00 stays 09:00 when the clocks change
+  a short month              a monthly day that a month lacks falls on that
+                             month's last day, and the next month returns to
+                             the anchor's day
 
 Read the table yourself:  sqlite3 ~/.waku/state.db 'SELECT * FROM timers'
 """
 
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import sqlite3
@@ -61,8 +68,10 @@ SOURCE = "timer"
 PR_DESK_NOTE = "pr desk"
 # The longest the loop sleeps between two looks at the table.
 CHECK_SECONDS = 30.0
-# What `repeat` may hold, and the weekdays each fires on (Monday is 0).
-REPEATS = {"daily": frozenset(range(7)), "weekdays": frozenset(range(5))}
+# What `repeat` may hold.
+REPEATS = ("daily", "weekdays", "weekly", "monthly")
+# The weekdays a daily or a weekdays timer fires on (Monday is 0).
+_WEEKDAYS = {"daily": frozenset(range(7)), "weekdays": frozenset(range(5))}
 EVERY = {"daily": "every day", "weekdays": "every weekday"}
 # A missed occurrence still fires when it is younger than this. Two
 # occurrences are 24 hours apart, so a late one and the next one on time are
@@ -88,14 +97,29 @@ class Timer:
     note: str            # what the agent told itself to do then
     address: tuple[str, dict] | None   # where the woken run's reply goes
     status: str
-    repeat: str = ""     # '' fires once; 'daily' or 'weekdays' repeats
+    repeat: str = ""     # '' fires once; 'daily', 'weekdays', 'weekly' or 'monthly' repeats
     local_time: str = ""  # a repeating timer's wall-clock time, "09:00"
     zone: str = ""       # a repeating timer's time zone, "Europe/Madrid" or "+01:00"
+    anchor: str = ""     # a weekly or monthly timer's first local date, "2027-01-28"
 
     @property
     def every(self) -> str:
-        """How a person says the repeat: "every day at 09:00", or ""."""
-        return f"{EVERY[self.repeat]} at {self.local_time}" if self.repeat in EVERY else ""
+        """How a person says the repeat: "every day at 09:00", "every
+        Thursday at 09:00", "on the 28th of every month at 09:00", or ""."""
+        if self.repeat in EVERY:
+            return f"{EVERY[self.repeat]} at {self.local_time}"
+        if self.repeat == "weekly" and self.anchor:
+            return f"every {date.fromisoformat(self.anchor):%A} at {self.local_time}"
+        if self.repeat == "monthly" and self.anchor:
+            day = _ordinal(date.fromisoformat(self.anchor).day)
+            return f"on the {day} of every month at {self.local_time}"
+        return ""
+
+
+def _ordinal(day: int) -> str:
+    """1st, 2nd, 3rd, 4th, 11th, 21st."""
+    suffix = "th" if 10 <= day % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
+    return f"{day}{suffix}"
 
 
 def _timer(row: sqlite3.Row) -> Timer:
@@ -103,7 +127,7 @@ def _timer(row: sqlite3.Row) -> Timer:
     address = (reply_to["channel"], reply_to["target"]) if reply_to else None
     return Timer(row["id"], row["created_at"], row["due_at"], row["session_id"],
                  row["note"], address, row["status"], row["repeat"], row["local_time"],
-                 row["zone"])
+                 row["zone"], row["anchor"])
 
 
 # ---- the time zone and the occurrences of a repeating timer ------------------
@@ -160,28 +184,37 @@ def _on(day: date, local_time: str, zone: tzinfo) -> datetime:
     return datetime.combine(day, time(hour, minute), tzinfo=zone).astimezone(UTC)
 
 
-def repeats_on(day: date, repeat: str) -> bool:
-    return day.weekday() in REPEATS[repeat]
+def repeats_on(day: date, repeat: str, anchor: str = "") -> bool:
+    """Whether a timer with this rule fires on `day`, a date in its zone. A
+    monthly day that a month lacks falls on that month's last day."""
+    if repeat in _WEEKDAYS:
+        return day.weekday() in _WEEKDAYS[repeat]
+    start = date.fromisoformat(anchor)
+    if repeat == "weekly":
+        return day.weekday() == start.weekday()
+    return day.day == min(start.day, calendar.monthrange(day.year, day.month)[1])
 
 
-def next_occurrence(after: datetime, repeat: str, local_time: str, zone: str) -> datetime:
+def next_occurrence(after: datetime, repeat: str, local_time: str, zone: str,
+                    anchor: str = "") -> datetime:
     """The first occurrence later than `after`."""
     tz = zone_of(zone)
     day = after.astimezone(tz).date()
     while True:
         moment = _on(day, local_time, tz)
-        if moment > after and repeats_on(day, repeat):
+        if moment > after and repeats_on(day, repeat, anchor):
             return moment
         day += timedelta(days=1)
 
 
-def latest_occurrence(until: datetime, repeat: str, local_time: str, zone: str) -> datetime:
+def latest_occurrence(until: datetime, repeat: str, local_time: str, zone: str,
+                      anchor: str = "") -> datetime:
     """The last occurrence that is not later than `until`."""
     tz = zone_of(zone)
     day = until.astimezone(tz).date()
     while True:
         moment = _on(day, local_time, tz)
-        if moment <= until and repeats_on(day, repeat):
+        if moment <= until and repeats_on(day, repeat, anchor):
             return moment
         day -= timedelta(days=1)
 
@@ -196,18 +229,21 @@ def insert(conn: sqlite3.Connection, *, due_at: datetime, session_id: str, note:
     time zone as zone_name wrote it. The time on the clock in that zone at
     `due_at` is the time every later occurrence fires at."""
     reply_to = json.dumps({"channel": address[0], "target": address[1]}) if address else ""
-    local_time = ""
+    local_time = anchor = ""
     if repeat:
         if repeat not in REPEATS:
             raise ValueError(f"'{repeat}' is not a repeat: {', '.join(REPEATS)}")
         if not zone or (zone[:1] not in "+-" and not zone_name(zone)):
             raise ValueError(f"a repeating timer needs a time zone, and '{zone}' is not one")
         local_time = f"{due_at.astimezone(zone_of(zone)):%H:%M}"
+        if repeat in ("weekly", "monthly"):
+            anchor = f"{due_at.astimezone(zone_of(zone)):%Y-%m-%d}"
     cursor = conn.execute(
         "INSERT OR IGNORE INTO timers (created_at, due_at, session_id, note, reply_to, "
-        "idempotency_key, repeat, local_time, zone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "idempotency_key, repeat, local_time, zone, anchor) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (outbox._stamp(now or outbox.utc_now()), outbox._stamp(due_at), session_id, note,
-         reply_to, idempotency_key, repeat, local_time, zone if repeat else ""))
+         reply_to, idempotency_key, repeat, local_time, zone if repeat else "", anchor))
     conn.commit()
     _wake_loops()   # the new timer may be due before the loop's sleep ends
     return cursor.lastrowid if cursor.rowcount else None
@@ -290,7 +326,7 @@ def _fire_repeating(conn: sqlite3.Connection, timer: Timer, now: datetime) -> bo
 
     The move names the status it expects, so a timer that was cancelled a
     moment ago stays cancelled."""
-    rule = (timer.repeat, timer.local_time, timer.zone)
+    rule = (timer.repeat, timer.local_time, timer.zone, timer.anchor)
     occurrence = max(latest_occurrence(now, *rule), datetime.fromisoformat(timer.due_at))
     on_time = now - occurrence < timedelta(hours=LATE_HOURS)
     if on_time:

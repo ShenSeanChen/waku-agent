@@ -526,12 +526,13 @@ def test_tool_without_repeat_sets_a_timer_that_fires_once(home):
     assert "repeats" not in said and "Friday 09:00" in said
 
 
-@pytest.mark.parametrize("repeat", ["hourly", "weekly", "every day", "0 9 * * *", "yes"])
-def test_tool_refuses_a_repeat_that_is_not_daily_or_weekdays(home, repeat):
+@pytest.mark.parametrize("repeat", ["hourly", "every day", "0 9 * * *", "yes"])
+def test_tool_refuses_a_repeat_it_does_not_know(home, repeat):
     said = _tool(home).fn(when="2026-11-20T09:00", note=NOTE, repeat=repeat)
 
     assert _timers(home) == []
-    assert said.startswith("Not set:") and "'daily' or 'weekdays'" in said
+    assert said.startswith("Not set:")
+    assert all(f"'{name}'" in said for name in ("daily", "weekdays", "weekly", "monthly"))
 
 
 def test_tool_reads_the_repeat_whatever_its_case(home):
@@ -569,9 +570,10 @@ def test_tool_called_again_by_a_replayed_run_keeps_one_repeating_timer(home):
     assert len(_timers(home)) == 1
 
 
-def test_tool_offers_repeat_as_an_optional_argument_with_two_values(home):
+def test_tool_offers_repeat_as_an_optional_argument_with_four_values(home):
     tool = _tool(home)
-    assert tool.input_schema["properties"]["repeat"]["enum"] == ["daily", "weekdays"]
+    assert tool.input_schema["properties"]["repeat"]["enum"] == [
+        "daily", "weekdays", "weekly", "monthly"]
     assert set(tool.input_schema["required"]) == {"when", "note"}
     assert "Daily brief" in tool.description
 
@@ -710,3 +712,111 @@ def test_the_two_prompts_take_the_same_two_fields():
     for prompt in (TIMER_PROMPT, BRIEF_PROMPT):
         said = prompt.format(set_at="2026-11-19", note="the note")
         assert "2026-11-19" in said and "the note" in said
+
+
+# ---- weekly and monthly (spec 053) -----------------------------------------
+
+LOS_ANGELES = ZoneInfo("America/Los_Angeles")
+
+
+def test_a_monthly_timer_fires_on_the_same_day_each_month(conn):
+    """Sean's insurance reminder: the 28th of every month, from 28 January."""
+    first = datetime(2027, 1, 28, 9, 0, tzinfo=LOS_ANGELES)
+    timer_id = _add(conn, due_at=first, repeat="monthly", zone="America/Los_Angeles")
+    timer = timers.get(conn, timer_id)
+    assert (timer.anchor, timer.every) == ("2027-01-28", "on the 28th of every month at 09:00")
+
+    due = []
+    for month in (1, 2, 3, 4):
+        due.append(timers.get(conn, timer_id).due_at)
+        _at(conn, datetime(2027, month, 28, 9, 0, tzinfo=LOS_ANGELES))
+    assert due == ["2027-01-28T17:00:00+00:00", "2027-02-28T17:00:00+00:00",
+                   "2027-03-28T16:00:00+00:00", "2027-04-28T16:00:00+00:00"]
+    assert _days(conn) == [f"timer:{timer_id}:2027-0{m}-28" for m in (1, 2, 3, 4)]
+
+
+def test_a_monthly_day_a_month_lacks_falls_on_its_last_day():
+    rule = ("monthly", "09:00", "America/Los_Angeles", "2027-01-31")
+    moment = datetime(2027, 1, 31, 9, 0, tzinfo=LOS_ANGELES)
+    days = []
+    for _ in range(4):
+        moment = timers.next_occurrence(moment, *rule)
+        days.append(moment.astimezone(LOS_ANGELES).date().isoformat())
+    assert days == ["2027-02-28", "2027-03-31", "2027-04-30", "2027-05-31"]
+    leap = timers.next_occurrence(datetime(2028, 2, 1, tzinfo=LOS_ANGELES), *rule)
+    assert leap.astimezone(LOS_ANGELES).date().isoformat() == "2028-02-29"
+
+
+def test_a_weekly_timer_fires_on_its_weekday_across_a_clock_change(conn):
+    """Thursday 11 March 2027 is before Los Angeles moves its clocks on the
+    14th. 09:00 stays 09:00 on the Thursday after."""
+    first = datetime(2027, 3, 11, 9, 0, tzinfo=LOS_ANGELES)
+    timer_id = _add(conn, due_at=first, repeat="weekly", zone="America/Los_Angeles")
+    assert timers.get(conn, timer_id).every == "every Thursday at 09:00"
+
+    for day in range(11, 19):
+        _at(conn, datetime(2027, 3, day, 9, 0, tzinfo=LOS_ANGELES))
+    assert _days(conn) == [f"timer:{timer_id}:2027-03-11", f"timer:{timer_id}:2027-03-18"]
+    assert timers.get(conn, timer_id).due_at == "2027-03-25T16:00:00+00:00"
+
+
+def test_a_missed_monthly_occurrence_fires_only_when_under_12_hours_late(conn):
+    first = datetime(2027, 1, 28, 9, 0, tzinfo=LOS_ANGELES)
+    _add(conn, due_at=first, repeat="monthly", zone="America/Los_Angeles")
+    assert _at(conn, first + timedelta(hours=13)) == 0, "13 hours late is skipped"
+    assert timers.get(conn, 1).due_at == "2027-02-28T17:00:00+00:00"
+    assert _at(conn, datetime(2027, 2, 28, 15, 0, tzinfo=LOS_ANGELES)) == 1
+    assert _days(conn) == ["timer:1:2027-02-28"]
+
+
+def test_daily_and_weekdays_timers_store_no_anchor(conn):
+    assert timers.get(conn, _add(conn)).anchor == ""
+
+
+def test_an_old_database_gains_the_anchor_column(home):
+    """A state.db made before spec 053 has a timers table without `anchor`.
+    Opening it adds the column, and its daily timer still fires."""
+    old = sqlite3.connect(home / "state.db")
+    old.execute(
+        "CREATE TABLE timers (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, "
+        "due_at TEXT NOT NULL, session_id TEXT NOT NULL, note TEXT NOT NULL, "
+        "reply_to TEXT NOT NULL DEFAULT '', idempotency_key TEXT NOT NULL UNIQUE, "
+        "status TEXT NOT NULL DEFAULT 'pending', repeat TEXT NOT NULL DEFAULT '', "
+        "local_time TEXT NOT NULL DEFAULT '', zone TEXT NOT NULL DEFAULT '')")
+    old.execute(
+        "INSERT INTO timers (created_at, due_at, session_id, note, idempotency_key, "
+        "repeat, local_time, zone) VALUES (?, ?, ?, ?, ?, 'daily', '09:00', 'Europe/Madrid')",
+        (outbox._stamp(THURSDAY_EVENING), outbox._stamp(FRIDAY_9), SESSION, NOTE, "e1:t1"))
+    old.commit()
+    old.close()
+
+    connection = connect(home)
+    try:
+        assert "anchor" in {r[1] for r in connection.execute("PRAGMA table_info(timers)")}
+        assert timers.get(connection, 1).anchor == ""
+        assert _at(connection, FRIDAY_9) == 1
+        assert _days(connection) == ["timer:1:2026-11-20"]
+    finally:
+        connection.close()
+
+
+def test_tool_sets_a_monthly_timer_and_says_it_in_words(home):
+    said = _tool(home).fn(when="2026-11-28T09:00", note="Pay the insurance.", repeat="monthly")
+
+    (timer,) = _timers(home)
+    assert (timer.repeat, timer.anchor) == ("monthly", "2026-11-28")
+    assert "repeats on the 28th of every month at 09:00" in said
+
+
+def test_tool_sets_a_weekly_timer_on_the_weekday_of_when(home):
+    said = _tool(home).fn(when="2026-11-26T09:00", note="Call an old friend.", repeat="weekly")
+
+    (timer,) = _timers(home)
+    assert timer.due_at == "2026-11-26T08:00:00+00:00", "Thursday 09:00 in Madrid"
+    assert "repeats every Thursday at 09:00" in said
+
+
+def test_waiting_list_says_a_weekly_timer_in_words(conn):
+    _add(conn, due_at=datetime(2026, 11, 26, 9, 0, tzinfo=MADRID), repeat="weekly")
+    (item,) = waiting.listing(conn).timers
+    assert item.repeat == "every Thursday at 09:00"

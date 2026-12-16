@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from datetime import UTC, datetime
 
 from waku.config import load_settings
@@ -105,7 +106,46 @@ def follow_connectors() -> None:
     now = _ready_servers()
     if _connectors is not None and now != _connectors:
         rebuild()
+    elif missing_servers(_agent, now) and _retry_due():
+        # A server that should connect without a browser did not, when the
+        # agent was built: Waku Memory mid-deploy or slow to wake. The agent
+        # is built once per container, so without this it kept no memory
+        # tools for the container's whole life, and the model went to paid
+        # people search instead of the team space (2026-12-15, a new member
+        # of a team space).
+        print(f"(hosted) not connected: {', '.join(sorted(missing_servers(_agent, now)))}; "
+              "building the agent again", flush=True)
+        rebuild()
     _connectors = now
+
+
+# At most one reconnect attempt this often, so a server that is down does not
+# cost every message a full connect timeout.
+RECONNECT_EVERY_SECONDS = 60.0
+_last_retry = 0.0
+
+
+def _retry_due() -> bool:
+    global _last_retry
+    now = time.monotonic()
+    if _last_retry and now - _last_retry < RECONNECT_EVERY_SECONDS:
+        return False
+    _last_retry = now
+    return True
+
+
+def missing_servers(agent, ready) -> frozenset[str]:
+    """The servers in `ready` that the agent's live bridge has no session
+    with. Only Waku Memory counts: another service's tools wait for
+    load_tools, and its own sign-in flow already says when it is not there."""
+    from waku.tools.waku_memory import NAME
+
+    if NAME not in ready:
+        return frozenset()
+    bridge = getattr(agent, "mcp_bridge", None)
+    if bridge is not None and bridge.connected(NAME):
+        return frozenset()
+    return frozenset({NAME})
 
 
 def get_agent():
