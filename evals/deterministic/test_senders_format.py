@@ -162,10 +162,9 @@ def test_hosted_slack_short_reply_is_one_converted_part():
 
 
 def test_hosted_slack_long_reply_never_splits_a_mark_across_parts():
-    """A part is cut at a line end before conversion, so a link or an escaped
-    entity never straddles a boundary — the same contract Telegram's long
-    reply has. Converting first and slicing the converted text at a fixed
-    offset cuts `<https://…|…>` and `&amp;` in half."""
+    """Convert first, then cut at a line end: a link or an escaped entity
+    never straddles a boundary. Slicing the converted text at a fixed offset
+    would cut `<https://…|…>` and `&amp;` in half."""
     post = FakePost()
     body = "x" * 3990 + "\n" + "[a link](https://x.io) and a & b"
     slack.make_hosted("https://platform", "tok", post=post)(
@@ -178,6 +177,20 @@ def test_hosted_slack_long_reply_never_splits_a_mark_across_parts():
         "an escaped entity was split across Slack parts")
     # No part ends inside a mark: angle brackets balance in every part.
     assert all(p["text"].count("<") == p["text"].count(">") for p in post.payloads)
+
+
+def test_hosted_slack_pieces_stay_within_the_limit_when_escaping_expands_text():
+    """`&` grows to `&amp;` during conversion. Convert first and cut the
+    converted text at line ends, so a hosted piece never goes past the limit
+    and uniform input has no tiny orphan piece."""
+    post = FakePost()
+    slack.make_hosted("https://platform", "tok", post=post)(
+        _message("Q&A & notes\n" * 400, "slack", {"channel": "C1"}))
+
+    assert len(post.payloads) > 1
+    assert all(len(p["text"]) <= slack.HOSTED_MAX_CHARS for p in post.payloads)
+    assert all(len(p["text"]) > slack.HOSTED_MAX_CHARS // 2 for p in post.payloads[:-1])
+    assert "".join(p["text"] for p in post.payloads).count("&amp;") == 800
 
 
 # ---- GitHub ----------------------------------------------------------------
