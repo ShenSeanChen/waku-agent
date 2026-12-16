@@ -59,4 +59,4 @@ assert.equal(s.coverage, .5);
 assert.equal(s.stability, 0);
 assert.equal(batchSheets(run)["Bad Cases"].length, 4);
 """
-    subprocess.run([shutil.which("node"), "-e", script.read_text() + check], check=True, timeout=10)
+    subprocess.run([shutil.which("node"), "-e", script.read_text(encoding="utf-8") + check], check=True, timeout=10)
