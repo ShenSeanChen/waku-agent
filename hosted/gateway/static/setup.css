@@ -101,3 +101,55 @@ a[data-slot="button"].secondary {
   color: var(--text-muted);
 }
 a[data-slot="button"].secondary:hover { border-color: var(--rule-hard); }
+
+/* The file names a mail draft may carry (spec 031, G8). Shown only when this
+   server offers Gmail, to a person who is signed in. */
+#mail-files-head {
+  margin: var(--space-4) 0 var(--space-2);
+  font-family: var(--face-mono);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+#mail-files {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+}
+
+#mail-files li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2) 0;
+  border-top: var(--rule-width) solid var(--rule);
+  font-size: var(--text-sm);
+}
+
+#mail-files .file { overflow-wrap: anywhere; }
+#mail-files .empty { color: var(--text-muted); }
+
+#mail-file-add {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: var(--space-3);
+  row-gap: var(--space-2);
+  align-items: end;
+  margin-top: var(--space-3);
+}
+
+#mail-file-add label {
+  grid-column: 1 / -1;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+#mail-files-status {
+  min-height: var(--space-4);
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-ink);
+}

@@ -990,7 +990,14 @@ tool changes the list only inside a call the worker runs after a yes, and a
 run that a mail started is refused before anyone is asked. **On hosted waku
 nobody can be asked yet** (no chat there is one where a yes counts, spec 029
 group C), so today the tool answers that it changed nothing, and no name can
-be allowed from chat on this server.
+be allowed from chat on this server. **Until then the person types the names
+on `/setup`** (task G8): under the connectors, a signed-in person on a server
+that offers Gmail sees the list, with Remove beside each name and a field to
+allow one more. Their own signed-in session is the yes, and a mail cannot
+reach that page. The page's script, `static/setup.js`, sends
+`POST /setup/mail-files {"action": "add" | "remove", "name"}` as JSON, so the
+CSRF pair guards it like every other POST, and it is the only script the
+setup page runs: without Gmail the page runs none.
 
 **A mail is other people's text.** The tool puts everything read from Gmail
 between two lines that carry a mark made for that one call, under a sentence
