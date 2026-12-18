@@ -87,8 +87,10 @@ Before you write code, find two things:
   The judge evals need an API key, so CI does not run them; `make gate` does, if you have a key.
 - The PR template asks how you tested your change. The review will ask too.
 - Sign the [contributor license agreement](CLA.md) once, on your first PR: post the
-  sentence in its section 8 as a comment. You keep your copyright. The agreement lets the
+  sentence under "How to sign" as a comment. You keep your copyright. The agreement lets the
   maintainers release your contribution under any license, and a PR does not merge without it.
+  Contributed before the agreement existed, or signed version 1.0? Sign version 1.1 on any
+  PR of yours: it covers your earlier contributions too.
 
 ## Scope — what we'll say no to, kindly
 
