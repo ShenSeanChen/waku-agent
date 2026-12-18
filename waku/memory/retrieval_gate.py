@@ -50,6 +50,15 @@ def should_retrieve(
         if "{" not in text:   # a reasoning-only / truncated reply, not an error
             return True, message, "gate returned no JSON — failing open"
         decision = json.loads(text[text.index("{") : text.rindex("}") + 1])
-        return bool(decision.get("retrieve")), decision.get("query", message), decision.get("reason", "")
+        retrieve = bool(decision.get("retrieve"))
+        query = decision.get("query")
+        # `.get("query", message)` falls back only when the key is ABSENT. A
+        # model that writes "query": null (or "") means the same "yes with no
+        # keywords", and the None it left behind crashed the search
+        # (`None.lower()`); so a yes whose query is not a usable string
+        # searches the message instead.
+        if retrieve and (not isinstance(query, str) or not query.strip()):
+            query = message
+        return retrieve, query, decision.get("reason", "")
     except Exception as exc:
         return True, message, f"gate failed open ({type(exc).__name__})"
