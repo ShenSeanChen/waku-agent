@@ -162,7 +162,7 @@ to Your Contributions.
     not to assert, any moral rights (including rights of attribution and
     integrity) in Your Contributions against the Maintainers or anyone
     receiving the Work from them. This Agreement is governed by the laws of
-    the State of [STATE], without regard to its conflict-of-laws rules, and
+    the State of Delaware, without regard to its conflict-of-laws rules, and
     may be accepted electronically. It is the entire agreement between You
     and the Maintainers about its subject. If any provision is held
     unenforceable, the rest remains in effect.
