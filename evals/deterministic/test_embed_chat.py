@@ -547,6 +547,55 @@ def test_every_other_message_is_ignored(kwargs):
     assert got == {"handlers": 1, "accepted": [False], "newChats": 0}
 
 
+# --- waku-memory, Emily 2026-12-14: the bird card above the frame ----------------------
+
+def _brief(message: dict, *, chat: int = 0) -> dict:
+    """Load embed.js framed by dev.waku.one with `chat` rows, dispatch one
+    message, and answer whether it was accepted and what the column paints."""
+    setup = {"files": CHAT_FILES, "referrer": "https://dev.waku.one/agent",
+             "origins": DEFAULT, "framed": True, "events": [], "state": 200,
+             "self": "https://agent.example"}
+    return _node(setup, f"""
+    vm.runInContext(`
+      function applyTheme(){{}} function currentTheme(){{ return "system"; }}
+      function syncModelChip(){{}} function applyTele(){{}}
+      async function loadThreadInto(){{ return null; }}
+      function newChat(){{ CHAT.length = 0; }}`, ctx);
+    vm.runInContext(fs.readFileSync({json.dumps(str(JS / "embed.js"))}, "utf8"), ctx);
+    await new Promise(r => setTimeout(r, 0));
+    for (let i = 0; i < {chat}; i++) vm.runInContext("CHAT", ctx).push({{role: "user", text: "hi"}});
+    const handlers = listeners.filter(l => l.type === "message");
+    const event = {{data: {json.dumps(message)}, origin: "https://dev.waku.one", source: ctx.parent}};
+    const accepted = handlers.map(l => l.fn(event));
+    console.log(JSON.stringify({{accepted, painted: vm.runInContext("renderChatLog()", ctx)}}));""")
+
+
+@needs_node
+def test_an_empty_chat_draws_nothing_under_the_bird_card():
+    got = _brief({"source": "waku-console", "type": "brief", "shown": True})
+    assert got == {"accepted": [True], "painted": ""}
+
+
+@needs_node
+def test_the_empty_line_returns_when_the_card_goes():
+    got = _brief({"source": "waku-console", "type": "brief", "shown": False})
+    assert got["accepted"] == [True]
+    assert "Message Waku here." in got["painted"]
+
+
+@needs_node
+def test_a_chat_with_rows_still_shows_them_under_the_card():
+    got = _brief({"source": "waku-console", "type": "brief", "shown": True}, chat=1)
+    assert "hi" in got["painted"]
+
+
+@needs_node
+def test_a_brief_message_without_a_boolean_is_ignored():
+    got = _brief({"source": "waku-console", "type": "brief", "shown": "yes"})
+    assert got["accepted"] == [False]
+    assert "Message Waku here." in got["painted"]
+
+
 # --- newChat() empties the column before the server answers ----------------------
 #
 # newChat() is the one function behind "+ New chat" and the new-chat message. It
