@@ -22,8 +22,8 @@ function newChat(){
     catch(e){ why = String(e); }
     if (r && r.session_id){ SESSION = r.session_id; return; }
     SESSION = before.session; liveView = before.liveView;
-    const failed = {role:"waku", reply:"Error: could not start a new chat. "
-      + ((r && r.error) || why || "The server did not answer.")};
+    const failed = {role:"waku", reply:tr("Error: could not start a new chat. ")
+      + ((r && r.error) || why || tr("The server did not answer."))};
     CHAT.splice(0, 0, ...before.chat, failed);   // typed-meanwhile rows stay last
     syncChatLogs();
   })().finally(() => { sessionChange = null; });
@@ -87,13 +87,13 @@ function toggleSessMenu(ev){
   const sessions = (D && D.sessions) || [];
   // "All messages" shows the full cross-thread timeline (like the Loop tab, but
   // as chat) — so your whole history is one scroll, not split across threads.
-  const allItem = uiMenuItem("<b>All messages</b>",
+  const allItem = uiMenuItem(`<b>${esc(tr("All messages"))}</b>`,
     {sub: "full timeline", on: liveView === "__all__", onclick: "viewAllHistory()",
      title: "every thread together, newest last"});
   const rows = sessions.length
     ? sessions.map(s => uiMenuItem(`${esc(s.title||s.id)} ${gwTags(s)}`,
-        {sub: sessionMeta(s), on: s.id === SESSION, onclick: `openConversation('${esc(s.id)}')`})).join("")
-    : `<div class="menu-empty">no past conversations yet</div>`;
+        {sub: sessionMeta(s), on: s.id === SESSION, onclick: `openConversation('${esc(s.id)}')`, raw: true})).join("")
+    : `<div class="menu-empty">${esc(tr("no past conversations yet"))}</div>`;
   openMenu(ev.currentTarget, allItem + uiMenuSep() + rows, {width: "400px"});
 }
 
@@ -129,10 +129,10 @@ function syncThinkSwitch(){
   const on = known && known.locked ? true : known && !known.can ? false : !!st.local_thinking;
   b.setAttribute("aria-checked", String(on));
   b.disabled = !known || known.locked || !known.can;
-  wrap.title = !known ? "Checking whether this model can think"
-    : known.locked ? "This model always thinks before it answers"
-    : !known.can ? "This model does not think before it answers"
-    : on ? "The model thinks before it answers: slower" : "The model answers straight away: faster";
+  wrap.title = !known ? tr("Checking whether this model can think")
+    : known.locked ? tr("This model always thinks before it answers")
+    : !known.can ? tr("This model does not think before it answers")
+    : on ? tr("The model thinks before it answers: slower") : tr("The model answers straight away: faster");
 }
 async function toggleLocalThinking(){
   if (!D || !D.settings) return;
@@ -188,10 +188,10 @@ function toggleModelMenu(ev){
   const disabled = st.disabled_providers || [];
   const pinned = (st.pinned || []).filter(p => !disabled.includes(p.provider));
   const items = pinned.length ? pinned.map(p =>
-    uiMenuItem(`<code>${esc(p.model)}</code>${p.default ? " " + uiBadge("default", "value") : ""}`,
+    uiMenuItem(`<code>${esc(p.model)}</code>${p.default ? " " + uiBadge(tr("default"), "value") : ""}`,
       {sub: esc(p.provider), on: p.provider === st.provider && p.model === st.model,
-       onclick: `switchTo('${esc(p.provider)}','${esc(p.model)}')`})
-  ).join("") : `<div class="menu-empty">No models pinned yet.</div>`;
+       onclick: `switchTo('${esc(p.provider)}','${esc(p.model)}')`, raw: true})
+  ).join("") : `<div class="menu-empty">${esc(tr("No models pinned yet."))}</div>`;
   // The embedded chat has no Models page to manage them on (spec 008).
   const manage = document.body.classList.contains("embed") ? ""
     : uiMenuSep() + uiMenuItem("Manage models…", {onclick: "location.hash='models';closeMenu()"});
@@ -205,7 +205,7 @@ async function switchTo(provider, model){
   const chip = document.getElementById("modelchip");
   const name = chip && chip.querySelector(".mc-name");
   closeModelMenu();
-  if (name) name.textContent = "switching…";
+  if (name) name.textContent = tr("switching…");
   await postJSON("/api/providers", {provider, model,
     small_model: provider === st.provider ? st.small_model : ""});
   await refresh();

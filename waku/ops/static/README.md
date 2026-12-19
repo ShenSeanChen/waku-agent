@@ -10,11 +10,14 @@ files to change the UI; edit `dashboard.py` to change the server/API.
   beside the page or gone in a wide window, a drawer over the page below 768px
   (spec 048; `wireChrome` in `main.js`).
 - `embed.html` — the chat column alone, served at `/embed/chat` for waku.one to
-  frame (spec 008). It loads `util`, `theme`, `ui`, `blocks`, `render`, `dock` and
-  `embed.js`, which stands in for `main.js`.
+  frame (spec 008). It loads `util`, `lang`, `theme`, `ui`, `blocks`, `render`,
+  `dock` and `embed.js`, which stands in for `main.js`.
 - `style.css` — one flat file of rules; every value comes from the tokens in
   `design/` (see "Design system" below).
 - `design/`, `fonts/` — the Waku Memory design system and its three fonts.
+- `locales/` — lazy-loaded JSON translation packs (`zh-CN.json`, `ja.json`).
+  English is the zero-fetch default; add a locale by adding one JSON file here
+  and one entry in `LANGS` in `js/lang.js`.
 - `js/` — the app, split by concern (below).
 
 ## The files (`js/`), in load order
@@ -25,7 +28,8 @@ runs the bootstrap and must load last**.
 
 | file | what lives here |
 |------|-----------------|
-| `util.js`    | `esc`, markdown renderer, core globals (`D`, `editing`), `postJSON`, `reveal`, `stampSlots` |
+| `util.js`    | `esc`, `tr` (translation lookup), markdown renderer, core globals (`D`, `editing`), `postJSON`, `reveal`, `stampSlots` |
+| `lang.js`    | interface language switcher (`openLangMenu`, `setLang`, `applyStaticLang`, `applyDiagramLang`), stored as `waku-lang` and matched against `navigator.language` on first visit; lazy-loads `/static/locales/<id>.json` |
 | `theme.js`   | the system / light / dark toggle (`cycleTheme`), stored as `waku-theme` like the Memory console |
 | `memory.js`  | inline Memory / SOUL / skill editing actions |
 | `models.js`  | `applyModel` (the one `/api/settings` writer), model picker / catalog / pins |

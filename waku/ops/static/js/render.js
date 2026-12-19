@@ -6,7 +6,7 @@ const money = n => "$" + (n < 0.01 ? n.toFixed(4) : n.toFixed(2));
 const secs = ms => ms==null ? "—" : (ms/1000).toFixed(1)+"s";
 
 const gateBadge = g => !g ? "" :
-  uiBadge("gate · " + esc(g.decision), g.decision === "retrieve" ? "live" : "neutral")
+  uiBadge(`${tr("gate")} · ${esc(tr(g.decision))}`, g.decision === "retrieve" ? "live" : "neutral")
   + `<span class="meta" style="margin:0">${esc(g.reason||"")}</span>`;
 
 // Spec 009 C: what a tool call cost and who served it, when its result says
@@ -35,9 +35,11 @@ const toolsCost = tools => (tools || []).reduce((sum, x) => sum + ((toolCost(x) 
 function toolSummary(x){
   try {
     const out = JSON.parse(x.output);
-    if (out && Array.isArray(out.entries))
-      return `${out.entries.length} ${out.entries.length === 1 ? "memory" : "memories"} found`
-        + (x.read_first ? ", read before the turn" : "");
+    if (out && Array.isArray(out.entries)){
+      const n = out.entries.length;
+      const base = tr(n === 1 ? "{n} memory found" : "{n} memories found", {n});
+      return x.read_first ? tr("{base}, read before the turn", {base}) : base;
+    }
   } catch(e){ /* not JSON: the first sentence below */ }
   return x.summary;
 }
@@ -50,7 +52,7 @@ const toolRow = x => {
   <div class="tool-head"><span class="dot ${x.status||"ok"}"></span><code>${esc(x.tool)}</code>
     ${summary?`<span style="color:var(--text-muted)">${esc(summary)}</span>`:""}
     ${cost?`<span class="tool-cost">${money(cost.usd)}${cost.provider?` · ${esc(cost.provider)}`:""}</span>`:""}</div>
-  ${x.output!==undefined?`<details><summary>args &amp; raw output</summary>
+  ${x.output!==undefined?`<details><summary>${esc(tr("args & raw output"))}</summary>
     <pre>${esc(x.tool)}(${esc(JSON.stringify(x.args,null,1))})\n\n${esc(x.output)}</pre>
   </details>`:""}
 </div>`;
@@ -85,7 +87,7 @@ const turnCard = t => uiCard(`
   <div class="meta" style="margin-top:var(--spacing)">${gateBadge(t.gate)}</div>
   ${(t.tools||[]).map(toolRow).join("")}
   <div class="r">${renderMarkdown(t.reply)}</div>
-  <div class="meta">${esc((t.ts||"").replace("T"," ").slice(0,19))} · ${secs(t.latency_ms)} · ${t.iterations??"?"} iter · ${money(t.cost||0)}${t.consolidation?` · consolidated ${t.consolidation.new_facts} fact(s)`:""}</div>`);
+  <div class="meta">${esc((t.ts||"").replace("T"," ").slice(0,19))} · ${secs(t.latency_ms)} · ${esc(tr("{n} iter", {n: t.iterations??"?"}))} · ${money(t.cost||0)}${t.consolidation?` · ${esc(tr("consolidated {n} fact(s)", {n: t.consolidation.new_facts}))}`:""}</div>`);
 
 // The reply's copy button. It sits inside the card, and CSS shows it only
 // while the card is hovered (.card:hover .msg-copy).
@@ -111,9 +113,9 @@ function splitFigures(aLabel, a, bLabel, b, ofText){
   const tot = a + b;
   const aPct = tot ? Math.round(a / tot * 100) : 0, bPct = tot ? 100 - aPct : 0;
   const fig = (label, pct) =>
-    `<div><span class="stat-label">${label}</span><b class="gate-fig">${tot ? pct + "%" : "—"}</b></div>`;
+    `<div><span class="stat-label">${esc(tr(label))}</span><b class="gate-fig">${tot ? pct + "%" : "—"}</b></div>`;
   return `<div class="gate-figs">${fig(aLabel, aPct)}${fig(bLabel, bPct)}${
-      tot && ofText ? `<span class="gate-of">${ofText}</span>` : ""}</div>`
+      tot && ofText ? `<span class="gate-of">${esc(ofText)}</span>` : ""}</div>`
     + `<div class="thinbar">${tot
       ? `<i style="flex:${aPct};background:var(--chart-1)"></i><i style="flex:${bPct};background:var(--chart-3)"></i>`
       : ""}</div>`;
@@ -121,11 +123,11 @@ function splitFigures(aLabel, a, bLabel, b, ofText){
 
 const gateSplit = s => {
   const tot = s.gate_skips + s.gate_retrieves;
-  const figs = splitFigures("Skip", s.gate_skips, "Retrieve", s.gate_retrieves, `of ${tot} turns`);
+  const figs = splitFigures("Skip", s.gate_skips, "Retrieve", s.gate_retrieves, tr("of {tot} turns", {tot}));
   if (!tot)
-    return figs + `<div class="meta" style="margin-top:calc(var(--spacing) * 1.5)">no turns yet — send a message and the gate starts deciding</div>`;
+    return figs + `<div class="meta" style="margin-top:calc(var(--spacing) * 1.5)">${esc(tr("no turns yet — send a message and the gate starts deciding"))}</div>`;
   const skipPct = Math.round(s.gate_skips/tot*100);
-  return figs + `<div class="meta" style="margin-top:calc(var(--spacing) * 1.5)">the retrieval gate skipped memory on ${skipPct}% of turns — that's latency and bias saved</div>`;
+  return figs + `<div class="meta" style="margin-top:calc(var(--spacing) * 1.5)">${esc(tr("the retrieval gate skipped memory on {pct}% of turns — that's latency and bias saved", {pct: skipPct}))}</div>`;
 };
 
 // --- Chat gateway: type here, watch the harness run (turns kept in memory)
@@ -143,9 +145,9 @@ function stagesRow(t, live){
   // graph chip first — the front door. A quick graph turn has NO gate stage
   // (memory retrieval never ran), so the gate chip is honest and disappears.
   const graph = (t.graph && t.graph.route)
-    ? uiBadge("graph · " + esc(t.graph.route), "ok") : "";
+    ? uiBadge(`${tr("graph")} · ${esc(tr(t.graph.route))}`, "ok") : "";
   const gate = (t.graph && t.graph.route === "quick") ? ""
-    : uiBadge(`gate${t.gate?` · ${esc(t.gate.decision)}`:""}`, gateVariant);
+    : uiBadge(`${tr("gate")}${t.gate?` · ${esc(tr(t.gate.decision))}`:""}`, gateVariant);
   return `<div class="stages${live?"":" tele"}">`
     + graph + gate + tools + uiBadge("reply", replyVariant) + `</div>`;
 }
@@ -154,11 +156,11 @@ function stagesRow(t, live){
 // a receipt (spec 011) keeps only seconds and iterations here: the receipt
 // line below it says the model, the costs and what memory kept.
 const teleFooter = t => {
-  if (t.receipt) return `<div class="meta tele">${secs(t.latency_ms)} · ${t.iterations??"?"} iter</div>`;
+  if (t.receipt) return `<div class="meta tele">${secs(t.latency_ms)} · ${esc(tr("{n} iter", {n: t.iterations??"?"}))}</div>`;
   const spent = toolsCost(t.tools);
-  return `<div class="meta tele">${secs(t.latency_ms)} · ${t.iterations??"?"} iter${
-    t.model?` · ${esc(t.model)}`:""}${spent > 0 ? ` · tools ${money(spent)}` : ""}${
-    t.consolidation?` · consolidated ${t.consolidation.new_facts} fact(s)`:""}</div>`;
+  return `<div class="meta tele">${secs(t.latency_ms)} · ${esc(tr("{n} iter", {n: t.iterations??"?"}))}${
+    t.model?` · ${esc(t.model)}`:""}${spent > 0 ? ` · ${esc(tr("tools {cost}", {cost: money(spent)}))}` : ""}${
+    t.consolidation?` · ${esc(tr("consolidated {n} fact(s)", {n: t.consolidation.new_facts}))}`:""}</div>`;
 };
 
 // --- Spec 008 B: what a turn saved, drawn in the chat itself.
@@ -175,11 +177,11 @@ function memoryUrl(id){
 // The `report` event (spec 007 C): {title, memory_id, scope, summary}. The
 // summary is the report's own bullets, three at most.
 const reportCard = r => !r ? "" : `<div class="report-card">
-  <div class="report-kicker">Report saved</div>
-  <div class="report-title">${esc(r.title || "Research report")}</div>
+  <div class="report-kicker">${esc(tr("Report saved"))}</div>
+  <div class="report-title">${esc(r.title || tr("Research report"))}</div>
   ${(r.summary||[]).length ? `<ul class="mdlist">${r.summary.slice(0, 3).map(b => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}
   ${r.memory_id ? `<a class="btn btn-secondary btn-sm report-open" href="${esc(memoryUrl(r.memory_id))}" target="_blank" rel="noopener noreferrer"
-     data-memory-id="${esc(r.memory_id)}" data-title="${esc(r.title || "")}" onclick="return openReport(this)">Open report</a>` : ""}
+     data-memory-id="${esc(r.memory_id)}" data-title="${esc(r.title || "")}" onclick="return openReport(this)">${esc(tr("Open report"))}</a>` : ""}
 </div>`;
 // Spec 040 M3 (waku-memory), the agent's half: framed inside waku.one,
 // "Open report" asks the page around us to open the report in place, with
@@ -198,10 +200,10 @@ function openReport(link){
 // reads as its title and first Summary line, a fact as its prose: brain.py
 // builds both, never a raw window into a report's Sources block.
 const usedLabel = u => u.report
-  ? `Report${u.title ? ` "${u.title}"` : ""}${u.text ? `: ${u.text}` : ""}`
-  : (u.text || "Memory");
+  ? `${tr("Report")}${u.title ? ` "${u.title}"` : ""}${u.text ? `: ${u.text}` : ""}`
+  : (u.text || tr("Memory"));
 const usedList = used => !(used || []).length ? "" : `<div class="kept">
-  <div class="report-kicker">Used from memory</div>
+  <div class="report-kicker">${esc(tr("Used from memory"))}</div>
   <ul class="mdlist">${used.map(u => {
     const label = usedLabel(u);
     const short = label.length > 160 ? label.slice(0, 159) + "\u2026" : label;
@@ -216,16 +218,15 @@ const usedList = used => !(used || []).length ? "" : `<div class="kept">
 // rather than claiming it was kept there. The agent sends it again later.
 function keptNote(missed, total){
   if (!missed) return "";
-  const which = missed === total ? "these facts" : `${missed} of these ${total} facts`;
-  return `<p class="kept-note">Waku Memory did not answer, so this agent keeps ${which} on its own `
-    + `and sends them again the next time it saves memory.</p>`;
+  const which = missed === total ? tr("these facts") : tr("{missed} of these {total} facts", {missed, total});
+  return `<p class="kept-note">${esc(tr("Waku Memory did not answer, so this agent keeps {which} on its own and sends them again the next time it saves memory.", {which}))}</p>`;
 }
 function keptList(c){
   const kept = (c && c.kept) || [];
   if (!kept.length) return "";
   const missed = kept.filter(k => k.sent === false).length;
   return `<div class="kept${missed ? " kept-failed" : ""}">
-  <div class="report-kicker">${missed === kept.length ? "Kept on this agent only" : "Kept in memory"}</div>
+  <div class="report-kicker">${esc(missed === kept.length ? tr("Kept on this agent only") : tr("Kept in memory"))}</div>
   <ul class="mdlist">${kept.map(k => `<li>${k.memory_id
     ? `<a href="${esc(memoryUrl(k.memory_id))}" target="_blank" rel="noopener noreferrer">${esc(k.content)}</a>`
     : esc(k.content)}</li>`).join("")}</ul>
@@ -235,7 +236,7 @@ function keptList(c){
 // The receipt's word for kept facts, with how many Waku Memory did not take.
 function keptSaid(kept){
   const missed = kept.filter(k => k.sent === false).length;
-  return missed ? `, ${missed} on this agent only` : "";
+  return missed ? tr(", {n} on this agent only", {n: missed}) : "";
 }
 
 // --- Spec 011: the turn receipt, one quiet line under every reply.
@@ -260,53 +261,55 @@ const receiptLink = (label, href) =>
 // to say is left out rather than printed as zero.
 function receiptParts(r){
   const m = r.model || {}, mem = r.memory || {}, tools = r.tools || [];
-  const parts = [`${m.id || "model"} · ${receiptK(m.in || 0)} in / ${receiptK(m.out || 0)} out · ${
-    receiptUsd(m.usd || 0)}${m.estimate ? " est" : ""}`];
+  const parts = [`${m.id || tr("model")} · ${tr("{inTok} in / {outTok} out", {inTok: receiptK(m.in || 0), outTok: receiptK(m.out || 0)})} · ${
+    receiptUsd(m.usd || 0)}${m.estimate ? " " + tr("est") : ""}`];
   const priced = tools.filter(x => typeof x.usd === "number");
   if (priced.length){
-    const label = priced.every(x => x.tool.startsWith("treg")) ? "treg" : "paid tools";
+    const label = priced.every(x => x.tool.startsWith("treg")) ? "treg" : tr("paid tools");
     parts.push(`${label} ${priced.length} · ${receiptUsd(priced.reduce((a, x) => a + x.usd, 0))}`);
-  } else if (tools.length) parts.push(`tools ${tools.length}`);
+  } else if (tools.length) parts.push(tr("tools {n}", {n: tools.length}));
   const said = [];
-  if (mem.used) said.push(`${mem.used} used`);
-  else if ((mem.searches || []).length) said.push(`searched ${mem.searches.length}`);
-  if ((mem.kept || []).length) said.push(`${mem.kept.length} kept${keptSaid(mem.kept)}`);
-  if (mem.report) said.push("report saved");
-  if (said.length) parts.push("memory " + said.join(" · "));
+  if (mem.used) said.push(tr("{n} used", {n: mem.used}));
+  else if ((mem.searches || []).length) said.push(tr("searched {n}", {n: mem.searches.length}));
+  if ((mem.kept || []).length) said.push(tr("{n} kept", {n: mem.kept.length}) + keptSaid(mem.kept));
+  if (mem.report) said.push(tr("report saved"));
+  if (said.length) parts.push(tr("memory") + " " + said.join(" · "));
   parts.push(receiptUsd(r.total_usd || 0)
-    + (typeof r.credits === "number" ? ` · ${receiptN(r.credits)} credits` : ""));
+    + (typeof r.credits === "number" ? ` · ${tr("{n} credits", {n: receiptN(r.credits)})}` : ""));
   return parts;
 }
 // The expanded view: one row per lens and the total.
 function receiptRows(r){
-  const m = r.model || {}, mem = r.memory || {}, label = t => `<span class="receipt-label">${t}</span>`;
+  const m = r.model || {}, mem = r.memory || {}, label = lbl => `<span class="receipt-label">${esc(tr(lbl))}</span>`;
   const calls = m.calls || [], loop = calls.filter(c => c.kind === "loop").reduce((a, c) => a + c.n, 0);
   const small = calls.filter(c => c.kind !== "loop").reduce((a, c) => a + c.n, 0);
-  const rows = [[label("Model"), esc(`${m.id || "model"} · ${loop} loop${small ? ` + ${small} small` : ""} call${
-    loop + small === 1 ? "" : "s"} · ${receiptN(m.in || 0)} in / ${receiptN(m.out || 0)} out · ${
-    receiptUsd(m.usd || 0)}${m.estimate ? " est" : ""}`)]];
+  const callCount = small
+    ? tr("{loop} loop + {small} small calls", {loop, small})
+    : tr(loop === 1 ? "{loop} loop call" : "{loop} loop calls", {loop});
+  const rows = [[label("Model"), esc(`${m.id || tr("model")} · ${callCount} · ${tr("{inTok} in / {outTok} out", {inTok: receiptN(m.in || 0), outTok: receiptN(m.out || 0)})} · ${
+    receiptUsd(m.usd || 0)}${m.estimate ? " " + tr("est") : ""}`)]];
   if ((r.tools || []).length)
     rows.push([label("Tools"), r.tools.map(x => esc(
       [x.tool, x.provider, typeof x.usd === "number" ? receiptUsd(x.usd) : ""].filter(Boolean).join(" ")
-      + (x.status === "error" ? " (failed)" : ""))).join(" · ")]);
+      + (x.status === "error" ? ` (${tr("failed")})` : ""))).join(" · ")]);
   const searches = mem.searches || [], kept = mem.kept || [], said = [];
   if (searches.length){
     const found = searches.reduce((a, x) => a + (x.found || 0), 0);
     const traced = searches.find(x => x.trace_id);
-    said.push(`searched ${searches.length} (${found} found, ${
-      receiptLink("Matches", matchesUrl(traced ? traced.trace_id : ""))})`);
+    said.push(tr("searched {n} ({found} found, {link})", {
+      n: searches.length, found, link: receiptLink(tr("Matches"), matchesUrl(traced ? traced.trace_id : ""))}));
   }
-  if (mem.used) said.push(`used ${mem.used}`);
+  if (mem.used) said.push(tr("used {n}", {n: mem.used}));
   if (kept.length){
     const ids = kept.filter(k => k.memory_id);
-    said.push((ids.length ? `kept ${kept.length} (${ids.map((k, i) =>
-      receiptLink(String(i + 1), memoryUrl(k.memory_id))).join(", ")})` : `kept ${kept.length}`)
+    said.push((ids.length ? `${tr("kept {n}", {n: kept.length})} (${ids.map((k, i) =>
+      receiptLink(String(i + 1), memoryUrl(k.memory_id))).join(", ")})` : tr("kept {n}", {n: kept.length}))
       + esc(keptSaid(kept)));
   }
-  if (mem.report) said.push(receiptLink("report saved", memoryUrl(mem.report)));
+  if (mem.report) said.push(receiptLink(tr("report saved"), memoryUrl(mem.report)));
   if (said.length) rows.push([label("Memory"), said.join(" · ")]);
   rows.push([label("Total"), esc(receiptUsd(r.total_usd || 0)
-    + (typeof r.credits === "number" ? ` · ${receiptN(r.credits)} credits` : ""))]);
+    + (typeof r.credits === "number" ? ` · ${tr("{n} credits", {n: receiptN(r.credits)})}` : ""))]);
   return rows;
 }
 const receiptBlock = r => !r ? "" : `<div class="receipt">
@@ -327,7 +330,7 @@ const chatTurnCard = t => uiCard(`
   ${msgCopy(t.reply)}
   ${(t.gate||t.graph)?`${stagesRow(t, false)}
     <div class="meta tele" style="margin:0 0 calc(var(--spacing) * 1.5)">${esc((t.gate&&t.gate.reason)||(t.graph&&t.graph.reason)||"")}</div>`:""}
-  ${t.slot?`<div class="meta tele" style="margin:0 0 calc(var(--spacing) * 1.5)">Jev kept ${esc(String(t.slot.kept))} of ${esc(String(t.slot.total))} memories</div>`:""}
+  ${t.slot?`<div class="meta tele" style="margin:0 0 calc(var(--spacing) * 1.5)">${esc(tr("Jev kept {kept} of {total} memories", {kept: t.slot.kept, total: t.slot.total}))}</div>`:""}
   ${nodesRow(t)}
   ${(t.tools||[]).length?`<div class="tele">${(t.tools||[]).map(toolRow).join("")}</div>`:""}
   <div class="r" style="margin-top:var(--space-2)">${renderMarkdown(t.reply)}</div>
@@ -354,7 +357,7 @@ function renderSignInCards(names){
   box.innerHTML = (names || []).map(name => signInSaid[name]
     ? uiNotice(signInSaid[name].level, esc(signInSaid[name].text))
     : uiNotice("note",
-    `<b>${esc(name)}</b> needs you to sign in again. Its tools are left out until you do.
+    `${tr("{name} needs you to sign in again. Its tools are left out until you do.", {name: `<b>${esc(name)}</b>`})}
      <div style="display:flex;gap:var(--space-2);margin-top:var(--space-2)">${
       uiButton("Sign in", {level: "primary", size: "sm",
         onclick: "signInTo(this.dataset.name, this)", attrs: `data-name="${esc(name)}"`})}${
@@ -368,9 +371,9 @@ async function signInTo(name, button){
   const r = await postJSON("/api/connectors/sign_in", {name});
   if (r && r.link) window.open(r.link, "_blank", "noopener");
   signInSaid[name] = r && r.link
-    ? {level: "note", text: `The ${name} sign-in page is open in a new tab. Finish it there; this card goes away once you have.`}
+    ? {level: "note", text: tr("The {name} sign-in page is open in a new tab. Finish it there; this card goes away once you have.", {name})}
     : {level: r && r.error ? "failed" : "note",
-       text: (r && (r.error || r.message)) || "The sign-in did not start."};
+       text: (r && (r.error || r.message)) || tr("The sign-in did not start.")};
   renderSignInCards((D && D.sign_in) || [name]);
 }
 async function snoozeSignIn(name){
@@ -426,9 +429,9 @@ const streamingCard = m => uiCard(`
   ${reportCard(m.report)}
   ${m.stream
      ? `<div class="r" style="margin-top:var(--space-2)">${renderMarkdown(m.stream)}<span class="caret"></span></div>`
-     : `<div class="meta" style="margin:0">${esc(m.status || "thinking")}&hellip;${m.started?` ${Math.round((Date.now()-m.started)/1000)}s`:""}${
+     : `<div class="meta" style="margin:0">${esc(tr(m.status || "thinking"))}&hellip;${m.started?` ${Math.round((Date.now()-m.started)/1000)}s`:""}${
          m.started && Date.now()-m.started > 20000
-         ? `<br>still waiting: slow models (free tiers especially) can queue for a while; this errors out at the WAKU_LLM_TIMEOUT limit instead of hanging forever`
+         ? `<br>${esc(tr("still waiting: slow models (free tiers especially) can queue for a while; this errors out at the WAKU_LLM_TIMEOUT limit instead of hanging forever"))}`
          : ""}</div>`}`, {cls: "reply"});
 
 // Messages loaded from history (a switched/opened conversation) have no live
@@ -452,10 +455,10 @@ function userBubble(m){
 }
 function renderChatLog(){
   if (!CHAT.length)
-    return `<div class="empty" style="padding:calc(var(--spacing) * 1.5) calc(var(--spacing) * 0.5)">${
+    return `<div class="empty" style="padding:calc(var(--spacing) * 1.5) calc(var(--spacing) * 0.5)">${esc(
       document.body.classList.contains("embed")   // the embedded chat has no tabs to point at
-      ? "Message Waku here. Every tool call and reply shows as it runs."
-      : "Message Waku here from any tab. Open Overview to watch it flow through the harness, or the Gateway tab to see every channel's messages together."}</div>`;
+      ? tr("Message Waku here. Every tool call and reply shows as it runs.")
+      : tr("Message Waku here from any tab. Open Overview to watch it flow through the harness, or the Gateway tab to see every channel's messages together."))}</div>`;
   return CHAT.map(m => m.role==="user"
       ? userBubble(m)
       : m.pending ? streamingCard(m)
@@ -476,9 +479,9 @@ function syncChatLogs(){
 // seconds was what people called slow. The phone uses the same words.
 function toolStatus(tool){
   const t = String(tool || "");
-  if (/memory|recall|remember/i.test(t)) return "Searching your memories";
-  if (/board/i.test(t)) return "Checking the board";
-  return "Using " + t.replace(/_/g, " ");
+  if (/memory|recall|remember/i.test(t)) return tr("Searching your memories");
+  if (/board/i.test(t)) return tr("Checking the board");
+  return tr("Using {tool}", {tool: t.replace(/_/g, " ")});
 }
 
 // One streamed harness event updates the live card in place.

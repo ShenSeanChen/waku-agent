@@ -55,7 +55,7 @@ function render(){
   // There is no "I set a key" state to get wrong.
   if (needsSetup(D)){
     document.body.classList.add("first-run");
-    document.getElementById("title").textContent = "Set up Waku";
+    document.getElementById("title").textContent = tr("Set up Waku");
     document.getElementById("view").innerHTML = VIEWS.setup(D);
     activeView = "setup"; activeSub = null;
     return;
@@ -70,14 +70,18 @@ function render(){
   document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",
     a.dataset.v === view && (!a.dataset.sub || a.dataset.sub === effSub)));
   document.getElementById("title").textContent =
-    TITLES[`${view}/${effSub}`] || TITLES[view] || view[0].toUpperCase()+view.slice(1);
+    tr(TITLES[`${view}/${effSub}`] || TITLES[view] || view[0].toUpperCase()+view.slice(1));
   if (view === "model" && activeView === "model"){
     // The Model page holds a run in flight and its own polling, so the 5s
     // refresh never rebuilds it; a tab change only shows the other pane.
     if (subChanged) mwShowTab(sub);
   } else if (view === "overview" || view === "graph"){
     // don't rebuild mid-animation or the glowing SVG gets wiped
-    if (activeView !== view || !animating){ document.getElementById("view").innerHTML = VIEWS[view](D); }
+    if (activeView !== view || !animating){
+      const host = document.getElementById("view");
+      host.innerHTML = VIEWS[view](D);
+      if (view === "overview" && typeof applyDiagramLang === "function") applyDiagramLang(host);
+    }
   } else if ((view === "memory" || view === "settings" || view === "sql" || view === "compare" || view === "models" || view === "connections" || view === "judgment") && editing && !subChanged){
     // don't wipe an in-progress edit on the 5s refresh — but DO switch sub-tabs
     // ("judgment" is here for hover: rebuilding the table mid-hover destroys the
@@ -136,12 +140,12 @@ function tickLive(){
   if (paused){
     // Keep showing the sentence a "paused" reply sent, not the live/updated
     // line — this 1s tick has no fetch of its own, so it can't overwrite it.
-    document.getElementById("sub").innerHTML = `<span class="live paused">${esc(pausedMsg)}</span>`;
+    document.getElementById("sub").innerHTML = `<span class="live paused">${esc(tr(pausedMsg))}</span>`;
     return;
   }
   const ago = Math.round((Date.now()-lastFetch)/1000);
   document.getElementById("sub").innerHTML =
-    `<span class="live"><span class="dot"></span>live</span> · updated ${ago}s ago · ${esc(D.home)}`;
+    `<span class="live"><span class="dot"></span>${esc(tr("live"))}</span> · ${esc(tr("updated {ago}s ago", {ago}))} · ${esc(D.home)}`;
 }
 let dockRestored = false;
 async function restoreDock(background = false){
@@ -275,7 +279,7 @@ function wireChrome(){
   const label = () => {
     if (!opener) return;
     opener.setAttribute("aria-expanded", String(shown()));
-    opener.setAttribute("aria-label", shown() ? "Hide the menu" : "Show the menu");
+    opener.setAttribute("aria-label", shown() ? tr("Hide the menu") : tr("Show the menu"));
   };
   const setDrawer = (open, refocus) => {
     rail.classList.toggle("open", open);
@@ -316,7 +320,7 @@ async function toggleMic(){
   const btn = document.getElementById("mic");
   if (micOn){ await stopMic(); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
-    micHint("voice needs a normal browser tab at localhost:7777 — not the IDE preview pane");
+    micHint(tr("voice needs a normal browser tab at localhost:7777 — not the IDE preview pane"));
     return;
   }
   try {
@@ -331,8 +335,8 @@ async function toggleMic(){
   } catch(e){
     console.warn("mic error:", e);
     micHint(e && e.name === "NotAllowedError"
-      ? "mic blocked — click the lock icon in the address bar → allow Microphone → reload (macOS: also System Settings ▸ Privacy ▸ Microphone ▸ your browser)"
-      : "mic unavailable: " + (e && e.message || e));
+      ? tr("mic blocked — click the lock icon in the address bar → allow Microphone → reload (macOS: also System Settings ▸ Privacy ▸ Microphone ▸ your browser)")
+      : tr("mic unavailable: {msg}", {msg: (e && e.message) || e}));
   }
 }
 
@@ -344,14 +348,14 @@ async function stopMic(){
   const rate = micCtx.sampleRate;
   micCtx.close();
   const wav = encodeWAV(micBuf, rate);
-  const hold = input.placeholder; input.placeholder = "transcribing…";
+  const hold = input.placeholder; input.placeholder = tr("transcribing…");
   let r; try { r = await (await fetch("/api/voice", {method:"POST", body:wav})).json(); }
   catch(e){ r = {error:String(e)}; }
   input.placeholder = hold;
   // Both branches set .value from code, and a textarea never resizes itself -
   // without autogrow a dictated sentence lands in a one-row box, which is the
   // sideways-scrolling bug all over again, reached through the mic.
-  if (r.error){ input.value = ""; autogrow(input); micHint("voice: " + r.error); return; }
+  if (r.error){ input.value = ""; autogrow(input); micHint(tr("voice: {err}", {err: r.error})); return; }
   if (r.text){ input.value = r.text; autogrow(input); input.focus(); }
 }
 
@@ -397,6 +401,7 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("hashchange", render);
 window.__hold = (v)=>{ animating = v; };   // test hook: freeze the diagram
 applyTheme(currentTheme());
+if (typeof initLang === "function") initLang();
 watchSlots();
 wireDock(); wireChrome(); wireMic();
 refresh(); pollEvents();   // initial load: a real user action, no header

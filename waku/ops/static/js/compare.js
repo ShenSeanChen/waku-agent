@@ -69,7 +69,7 @@ function setBoardSort(key){
   editing = false; render();
 }
 async function clearCompareHistory(){
-  if (!confirm("Clear the compare scoreboard and race history? (Only the arena's own log — your real data is untouched.)")) return;
+  if (!confirm(tr("Clear the compare scoreboard and race history? (Only the arena's own log — your real data is untouched.)"))) return;
   const r = await postJSON("/api/compare/clear", {});
   compareState.history = r.runs || []; compareState.aggregate = r.aggregate || [];
   editing = false; render();
@@ -110,7 +110,7 @@ async function gradeCard(spec){
 // Delete ONE race from the scoreboard (its models leave the totals), leaving
 // every other race intact — vs "clear all" which wipes the whole history.
 async function deleteCompareRun(ts){
-  if (!ts || !confirm("Delete just this run from the scoreboard? (Other races stay.)")) return;
+  if (!ts || !confirm(tr("Delete just this run from the scoreboard? (Other races stay.)"))) return;
   try {
     const r = await postJSON("/api/compare/delete_run", {ts});
     compareState.history = r.runs || []; compareState.aggregate = r.aggregate || [];
@@ -389,7 +389,7 @@ function modelArenaView(d){
     const spec = `${p.provider}:${p.model}`, on = compareState.picked.has(spec);
     return `<label class="cmp-pick ${on?"on":""}"><input type="checkbox" ${on?"checked":""}
       onchange="toggleCompareModel('${esc(spec)}')"> <span class="mm-prov">${esc(p.provider)}</span> ${esc(p.model)}</label>`;
-  }).join("") : `<div class="meta">No models pinned yet — star some in ${uiLink("Models", "#models")}.</div>`;
+  }).join("") : `<div class="meta">${tr("No models pinned yet — star some in {link}.", {link: uiLink("Models", "#models")})}</div>`;
   const n = compareState.picked ? compareState.picked.size : 0;
 
   // One column per raced model, in order. Each shows "racing…" until its result
@@ -420,15 +420,15 @@ function modelArenaView(d){
           attrs: regradeBtn ? "" : `style="margin-left:auto"`}) : "";
     // Prominent, tab-like sort buttons — the selected one is highlighted.
     const sortBar = (done.length || clearBtn) ? `<div class="cmp-sortbar">${done.length
-      ? `sort by ${sorters.map(([k, label]) => uiButton(label, {level: "secondary", size: "sm",
+      ? `${esc(tr("sort by"))} ${sorters.map(([k, label]) => uiButton(label, {level: "secondary", size: "sm",
           cls: compareState.sortBy === k ? "cmp-sortbtn on" : "cmp-sortbtn", onclick: `setCompareSort('${k}')`})).join("")}`
       : ""}${regradeBtn}${clearBtn}</div>` : "";
     // Only a progress line while the race is still running; once every column is
     // in, the sort tabs + cards + scoreboard say it all (no redundant summary).
     const g = compareState.grading;
     const summary = done.length < order.length
-      ? `Racing ${order.length} models — ${done.length}/${order.length} done`
-      : (g ? `Referee ${esc(g.judge||"")} grading — ${g.done||0}/${g.n} scored` : "");
+      ? esc(tr("Racing {total} models — {done}/{total} done", {total: order.length, done: done.length}))
+      : (g ? esc(tr("Referee {judge} grading — {done}/{total} scored", {judge: g.judge || "", done: g.done || 0, total: g.n})) : "");
     // Rank finished models first (by the chosen metric), then still-running,
     // then errors — so as the race resolves, the best rises to the top-left.
     const rank = s => {
@@ -473,17 +473,17 @@ function modelArenaView(d){
 
   return uiCard(`
     <div class="cmp-controls">
-      <span class="meta cmp-blurb">One message, every brain at once — same harness, isolated homes, real receipts (gate · latency · cost · tools). Compare, don't guess.</span>
-      <label class="cmp-judge ${compareState.apple?"on":""}" style="margin-left:auto" title="Write create_event results to your REAL Apple Calendar (the 'Waku' calendar). Off by default so a race doesn't spam duplicates — when on, EACH model writes its own event (use 1-2 models).">
-        <input type="checkbox" ${compareState.apple?"checked":""} onchange="toggleApple()"> write to calendar</label>
-      <label class="cmp-judge ${compareState.coding?"on":""}" title="Coding task: enables the delegate_task tool so the loop can hand real coding work to a pi sub-agent on this card's own model — the full harness runs (gate, tools), delegate_task is one of them">
-        <input type="checkbox" ${compareState.coding?"checked":""} onchange="toggleCoding()"> coding (pi)</label>
-      <label class="cmp-judge ${compareState.judge?"on":""}" title="Grade each reply 0-10 for how well it serves the request (correctness, honesty, concision). One extra API call per column, by a referee that isn't racing.">
-        <input type="checkbox" ${compareState.judge?"checked":""} onchange="toggleJudge()"> grade &mdash; referee
+      <span class="meta cmp-blurb">${esc(tr("One message, every brain at once — same harness, isolated homes, real receipts (gate · latency · cost · tools). Compare, don't guess."))}</span>
+      <label class="cmp-judge ${compareState.apple?"on":""}" style="margin-left:auto" title="${esc(tr("Write create_event results to your REAL Apple Calendar (the 'Waku' calendar). Off by default so a race doesn't spam duplicates — when on, EACH model writes its own event (use 1-2 models)."))}">
+        <input type="checkbox" ${compareState.apple?"checked":""} onchange="toggleApple()"> ${esc(tr("write to calendar"))}</label>
+      <label class="cmp-judge ${compareState.coding?"on":""}" title="${esc(tr("Coding task: enables the delegate_task tool so the loop can hand real coding work to a pi sub-agent on this card's own model — the full harness runs (gate, tools), delegate_task is one of them"))}">
+        <input type="checkbox" ${compareState.coding?"checked":""} onchange="toggleCoding()"> ${esc(tr("coding (pi)"))}</label>
+      <label class="cmp-judge ${compareState.judge?"on":""}" title="${esc(tr("Grade each reply 0-10 for how well it serves the request (correctness, honesty, concision). One extra API call per column, by a referee that isn't racing."))}">
+        <input type="checkbox" ${compareState.judge?"checked":""} onchange="toggleJudge()"> ${esc(tr("grade — referee"))}
         <select onchange="setJudgeModel(this.value)" onclick="event.stopPropagation()" ${compareState.judge?"":"disabled"}>
           ${JUDGES.map(j=>`<option value="${j.spec}" ${(compareState.judgeModel||"openai:gpt-5.6-sol")===j.spec?"selected":""}>${esc(j.label)}</option>`).join("")}
         </select></label>
-      ${uiButton(compareState.running?"Racing…":`Race ${n} model${n===1?"":"s"}`, {level: "primary", cls: "cmp-race",
+      ${uiButton(compareState.running ? tr("Racing…") : tr(n === 1 ? "Race {n} model" : "Race {n} models", {n}), {level: "primary", cls: "cmp-race",
         onclick: "runCompare()", attrs: (!n||compareState.running) ? "disabled" : ""})}
     </div>
     <textarea id="cmp-msg" class="cmp-input" rows="2" onfocus="markEditing()"
@@ -761,13 +761,13 @@ function memoryArenaView(){
   // and the reader who does not gets the vertical space back for store cards.
   // On this page that space is the scarcest thing there is.
   const picker = `<div class="ma-race ma-pickers" style="margin-bottom:var(--space-2)">
-      <label class="fld" style="margin:0">Questions
+      <label class="fld" style="margin:0">${esc(tr("Questions"))}
         <select onchange="pickProbeFile(this.value)"
-                title="Drop a JSON file in .waku/probes/ to add your own question sets.">
+                title="${esc(tr("Drop a JSON file in .waku/probes/ to add your own question sets."))}">
           ${sets.map(s=>`<option value="${esc(s.id)}" ${s.id===chosen?"selected":""}>${
-            esc(s.label)} — ${s.facts} facts, ${s.probes} questions</option>`).join("")}
+            esc(s.label)} — ${esc(tr("{facts} facts, {probes} questions", {facts: s.facts, probes: s.probes}))}</option>`).join("")}
         </select></label>
-      ${maModels().length ? `<label class="fld" style="margin:0">Model
+      ${maModels().length ? `<label class="fld" style="margin:0">${esc(tr("Model"))}
         <select onchange="pickArenaModel(this.value)">
           ${maModels().map(m=>`<option value="${esc(m.spec)}" ${
             m.spec===maModelSpec()?"selected":""}>${esc(m.spec)} — $${m.price_in}/$${m.price_out} per M</option>`).join("")}
@@ -778,12 +778,12 @@ function memoryArenaView(){
     ${picker}
     <div class="cmp-picks" style="margin-bottom:var(--space-2)">${chips}</div>
     <div class="ma-race">
-      ${uiButton(maRun.running && maRun.seedOnly ? "Telling…"
-          : `Tell ${picks.length} store${picks.length===1?"":"s"}`, {level: "secondary", onclick: "seedMemoryArena()",
+      ${uiButton(maRun.running && maRun.seedOnly ? tr("Telling…")
+          : tr(picks.length === 1 ? "Tell {n} store" : "Tell {n} stores", {n: picks.length}), {level: "secondary", onclick: "seedMemoryArena()",
         title: "Telling never changes, so it is its own button — do it once and ask as many times as you like.",
         attrs: busy})}
-      ${uiButton(maRun.running && !maRun.seedOnly ? "Asking…"
-          : `Ask ${picks.length} store${picks.length===1?"":"s"}`, {level: "primary", onclick: "runMemoryArena()",
+      ${uiButton(maRun.running && !maRun.seedOnly ? tr("Asking…")
+          : tr(picks.length === 1 ? "Ask {n} store" : "Ask {n} stores", {n: picks.length}), {level: "primary", onclick: "runMemoryArena()",
         title: "Asks the same questions of every store and scores the answers. Tells anything not yet told. Each store runs in its own copy; your real memory is never touched.",
         attrs: busy})}
       ${maRun.running ? `<span class="meta">${esc(maRun.log)}</span>` : ""}
@@ -860,10 +860,10 @@ function maStoresHtml(){
   // control and a paragraph — a card's worth of vertical space to say "press
   // this". On a page where the useful content is five store cards further
   // down, that is the most expensive furniture on screen.
-  const head = `<h2 class="ma-head">What each store is holding ${btn}
+  const head = `<h2 class="ma-head">${esc(tr("What each store is holding"))} ${btn}
     ${uiButton("Clean", {level: "secondary", size: "sm", onclick: "cleanMemoryStores()",
       title: "Deletes only what this race wrote: its .waku-arena copies and its waku-arena partition. Your own memory and the waku partition are never named, so they cannot be reached."})}
-    <span class="meta">${maClean || "what each made of the SAME facts &middot; live call, on demand"}</span></h2>`;
+    <span class="meta">${maClean || esc(tr("what each made of the SAME facts · live call, on demand"))}</span></h2>`;
   if (!Array.isArray(maStores)) return head;
   const cards = maStores.map(s => uiCard(`
       <div class="ma-store-h"><code>${esc(s.store)}</code>
@@ -904,8 +904,8 @@ function maStoresHtml(){
 // buried the thing anyone actually wants: the question, and what counts as
 // right. Hover a row for the reasoning.
 function maAsksHtml(track){
-  return `<h2 style="margin-top:var(--space-6)">What they get asked
-      <span class="meta" style="font-weight:400">— ${track.seed.length} facts in, ${track.probes.length} questions</span></h2>
+  return `<h2 style="margin-top:var(--space-6)">${esc(tr("What they get asked"))}
+      <span class="meta" style="font-weight:400">— ${esc(tr("{facts} facts in, {probes} questions", {facts: track.seed.length, probes: track.probes.length}))}</span></h2>
     ${/* Two tables, back to back with no card between them: what is told,
           then what is asked. They were two cards once, which read as two
           unrelated lists — and the second only means anything BECAUSE of the
@@ -1047,8 +1047,8 @@ function compareHistoryHtml(){
     th("total_tokens_out", "out tok"), th("total_tokens", "total tok"),
     `<span title="list price per million tokens, input / output">rate $/M</span>`, th("total_cost_usd", "total cost")];
   const scoreboard = agg.length ? `
-    <h2 style="margin-top:var(--space-4);display:flex;align-items:center;gap:var(--space-2)">Scoreboard
-      <span class="meta" style="font-weight:400">— totals across ${raceCount} race${raceCount===1?"":"s"}</span>
+    <h2 style="margin-top:var(--space-4);display:flex;align-items:center;gap:var(--space-2)">${esc(tr("Scoreboard"))}
+      <span class="meta" style="font-weight:400">— ${esc(tr(raceCount === 1 ? "totals across {n} race" : "totals across {n} races", {n: raceCount}))}</span>
       ${uiButton("clear all", {level: "tertiary", size: "sm", onclick: "clearCompareHistory()", attrs: `style="margin-left:auto"`})}</h2>
     ${costQualityScatter(agg)}
     ${uiTable(columns, rows.map(a => [
@@ -1062,7 +1062,7 @@ function compareHistoryHtml(){
       meta(a.rate_in != null ? `$${a.rate_in}/$${a.rate_out}` : "—"),
       `<span class="meta" style="color:var(--ok)">${money(a.total_cost_usd)}</span>`]))}` : "";
   const recent = hist.length ? `
-    <h2 style="margin-top:var(--space-4)">Recent races <span class="meta" style="font-weight:400">— click to reopen</span></h2>
+    <h2 style="margin-top:var(--space-4)">${esc(tr("Recent races"))} <span class="meta" style="font-weight:400">— ${esc(tr("click to reopen"))}</span></h2>
     ${uiCard(`<div class="cmp-recent">` + hist.map((run, i) => uiRow(
       esc((run.ts||"").slice(0,16).replace("T"," ")),
       `<code style="word-break:break-all">${esc((run.message||"").slice(0,90))}</code>`,

@@ -283,6 +283,8 @@ NETWORK_CALLERS = {
     ("graph.js", "runGraph"): "user",
     ("judgment.js", "loadJudgmentArena"): "background",
     ("judgment.js", "runJudgmentArena"): "user",
+    # lazy-loads a static locale JSON pack once on first non-English visit or switch
+    ("lang.js", "loadLocale"): "user",
     ("main.js", "refresh"): "background",
     # the sidebar's star count: one read of api.github.com at page load, cached
     # six hours. It never reaches this server or a hosted gateway, so there is

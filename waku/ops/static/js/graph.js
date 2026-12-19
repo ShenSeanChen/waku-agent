@@ -45,7 +45,7 @@ function graphSVG(wf, opts = {}){
   // network) — what tool nodes share is that NO MODEL RUNS. And "small model"
   // was true of triage's classify and false of gather's synthesize, which uses
   // the main one; the kind alone does not know which, so do not claim.
-  const SUB = {llm: "one model call", agent: "THE loop, as a node", tool: "code, no model", fn: ""};
+  const SUB = {llm: tr("one model call"), agent: tr("THE loop, as a node"), tool: tr("code, no model"), fn: ""};
   const nodeBox = n => {
     const p = pos[n];
     if (n === "START" || n === "END")
@@ -105,30 +105,32 @@ function graphPanel(d){
              || (g.workflows || [])[0];
   const tot = g.stats.quick + g.stats.full;
   // The same figures-over-bar as the retrieval gate (render.js splitFigures).
-  const split = splitFigures("Quick", g.stats.quick, "Full", g.stats.full, `of ${tot} graph turns`)
-    + `<div class="meta" style="margin:calc(var(--spacing) * 1.5) 0 var(--space-2)">${!tot
-      ? "no graph turns yet — every message will route here once it's on"
-      : `${g.stats.quick} answered by the small model alone — the loop never woke`}</div>`;
+  const split = splitFigures("Quick", g.stats.quick, "Full", g.stats.full, tr("of {tot} graph turns", {tot}))
+    + `<div class="meta" style="margin:calc(var(--spacing) * 1.5) 0 var(--space-2)">${esc(!tot
+      ? tr("no graph turns yet — every message will route here once it's on")
+      : tr("{n} answered by the small model alone — the loop never woke", {n: g.stats.quick}))}</div>`;
   // The flag gates TRIAGE — the per-message door — and nothing else. `waku
   // gather` is a routine you start yourself and runs regardless, so the old
   // copy ("off = every turn runs the classic loop") was quietly false the
   // moment a second workflow existed.
   if (!g.enabled && !last)
-    return uiCard(`<div class="meta">The per-message graph door is <b>off</b> — every chat turn
-      runs the classic loop above. Switch on <b>graph workflows</b> in
-      ${uiLink("Behaviour", "#settings")} to triage each message first.
-      Workflows you run yourself, like <code>make gather</code>, do not need the flag —
-      ${uiLink("see them here", "#graph")}.</div>`);
+    return uiCard(`<div class="meta">${tr("The per-message graph door is {off} — every chat turn runs the classic loop above. Switch on {gw} in {behaviour} to triage each message first. Workflows you run yourself, like {cmd}, do not need the flag — {see}.", {
+      off: `<b>${esc(tr("off"))}</b>`,
+      gw: `<b>${esc(tr("graph workflows"))}</b>`,
+      behaviour: uiLink("Behaviour", "#settings"),
+      cmd: "<code>make gather</code>",
+      see: uiLink("see them here", "#graph"),
+    })}</div>`);
   const when = GRAPH_LIVE
-    ? `<span class="live-dot"></span><b>${esc(GRAPH_LIVE)}</b> running now`
+    ? `<span class="live-dot"></span>${tr("{name} running now", {name: `<b>${esc(GRAPH_LIVE)}</b>`})}`
     : last
-    ? `last run: <b>${esc(last.workflow || "")}</b>${last.ms ? ` · ${(last.ms/1000).toFixed(1)}s` : ""}${
-        last.steps ? ` · ${last.steps} nodes` : ""}`
-    : "live — nodes light up as a turn flows through";
+    ? tr("last run: {name}", {name: `<b>${esc(last.workflow || "")}</b>`}) + (last.ms ? ` · ${(last.ms/1000).toFixed(1)}s` : "")
+      + (last.steps ? ` · ${esc(tr("{n} nodes", {n: last.steps}))}` : "")
+    : esc(tr("live — nodes light up as a turn flows through"));
   // The whole card opens the Graph tab; uiCard takes no handler, so a wrapper carries it.
   return `<div style="cursor:pointer" onclick="location.hash='graph'">${uiCard(`
     ${g.enabled ? split : ""}${wf ? graphSVG(wf) : ""}
-    <div class="meta" style="margin-top:var(--space-2)">${when} · click for the full story</div>`)}</div>`;
+    <div class="meta" style="margin-top:var(--space-2)">${when} · ${esc(tr("click for the full story"))}</div>`)}</div>`;
 }
 
 // --- live animation: same machinery as the loop's STAGE map. hot() lights
@@ -274,7 +276,7 @@ function graphCol(name){
   const n = graphRun.nodes[name] || {status: "waiting"};
   if (n.status === "waiting")
     return `<div class="cmp-col" style="opacity:.5"><div class="cmp-h"><b>${esc(name)}</b></div>
-      <div class="meta">queued</div></div>`;
+      <div class="meta">${esc(tr("queued"))}</div></div>`;
   if (n.status === "running"){
     const el = ((performance.now() - n.startedAt) / 1000).toFixed(1);
     return `<div class="cmp-col"><div class="cmp-h"><b>${esc(name)}</b></div>
@@ -294,9 +296,9 @@ function graphCol(name){
   return `<div class="cmp-col"><div class="cmp-h"><b>${esc(name)}</b>
       ${uiBadge(`${n.ms}ms`, "value")}</div>
     <div class="wavebar"><i style="width:${pct}%"></i></div>
-    <div class="meta">${waited > 20 && peers.length > 1
-      ? `waited ${(waited/1000).toFixed(1)}s at the barrier`
-      : (peers.length > 1 ? "set the pace for this wave" : "")}</div>
+    <div class="meta">${esc(waited > 20 && peers.length > 1
+      ? tr("waited {s}s at the barrier", {s: (waited/1000).toFixed(1)})
+      : (peers.length > 1 ? tr("set the pace for this wave") : ""))}</div>
     <div class="meta">${(n.keys || []).map(k => uiBadge(esc(k), "value")).join(" ")}</div>
   </div>`;
 }
@@ -305,23 +307,20 @@ function graphRunPanel(){
   const R = graphRun;
   const btn = uiButton(R.running ? "running…" : "Run gather",
     {level: "primary", onclick: "runGraph('gather')", attrs: R.running ? "disabled" : ""});
-  const title = `<h2>Run it — watch the wave <span class="meta" style="font-weight:400">
-    the chart shows the shape; these cards show it happening</span></h2>`;
+  const title = `<h2>${esc(tr("Run it — watch the wave"))} <span class="meta" style="font-weight:400">
+    ${esc(tr("the chart shows the shape; these cards show it happening"))}</span></h2>`;
   let h = `${btn}
-    <span class="meta" style="margin-left:var(--space-2)">fetches GitHub, the web, your calendar and your
-    memory — together. Proposes only: the digest lands in the outbox.</span>`;
+    <span class="meta" style="margin-left:var(--space-2)">${esc(tr("fetches GitHub, the web, your calendar and your memory — together. Proposes only: the digest lands in the outbox."))}</span>`;
   if (R.error) h += `<div class="meta" style="color:var(--bad);margin-top:var(--space-2)">${esc(R.error)}</div>`;
   R.waves.forEach((w, i) => {
     const done = w.nodes.filter(n => (R.nodes[n] || {}).ms != null);
     const slowest = done.length ? Math.max(...done.map(n => R.nodes[n].ms)) : 0;
     const sum = done.reduce((a, n) => a + R.nodes[n].ms, 0);
-    h += `<div class="meta" style="margin:var(--space-3) 0 calc(var(--spacing) * 1.5)">wave ${i + 1} · ${w.nodes.length}
-      node${w.nodes.length > 1 ? "s" : ""}${slowest ? ` · ${(slowest/1000).toFixed(1)}s`
-      + (w.nodes.length > 1 ? ` (in sequence it would be ${(sum/1000).toFixed(1)}s)` : "") : ""}</div>
+    h += `<div class="meta" style="margin:var(--space-3) 0 calc(var(--spacing) * 1.5)">${esc(tr("wave {n} · {count} node(s)", {n: i + 1, count: w.nodes.length}))}${slowest ? ` · ${(slowest/1000).toFixed(1)}s`
+      + (w.nodes.length > 1 ? ` ${esc(tr("(in sequence it would be {s}s)", {s: (sum/1000).toFixed(1)}))}` : "") : ""}</div>
       <div class="cmp-grid">${w.nodes.map(graphCol).join("")}</div>`;
   });
-  if (R.totalMs) h += `<div class="meta" style="margin-top:var(--space-3)">finished in
-    ${(R.totalMs/1000).toFixed(1)}s${R.draft ? ` · saved to <code>${esc(R.draft)}</code>` : ""}</div>`;
+  if (R.totalMs) h += `<div class="meta" style="margin-top:var(--space-3)">${tr("finished in {s}s", {s: (R.totalMs/1000).toFixed(1)})}${R.draft ? ` · ${tr("saved to {path}", {path: `<code>${esc(R.draft)}</code>`})}` : ""}</div>`;
   if (R.digest) h += `<div style="margin-top:var(--space-2)">${uiCard(renderMarkdown(R.digest))}</div>`;
   return title + uiCard(h);
 }
