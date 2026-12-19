@@ -280,6 +280,11 @@ class Settings:
     apple_tools: bool = field(
         default_factory=lambda: os.getenv("WAKU_APPLE_TOOLS", "") in ("1", "true", "yes")
     )
+    # Read local PDF files with the read_pdf tool (issue #471). Off by
+    # default: every registered tool ships in every prompt.
+    pdf_tools: bool = field(
+        default_factory=lambda: os.getenv("WAKU_PDF_TOOLS", "") in ("1", "true", "yes")
+    )
     # Read-only GitHub access through the `gh` CLI's own auth (no token here).
     # Off by default and deliberately so: every registered tool ships in every
     # prompt, and reading PRs is maintainer capability, not assistant capability.
