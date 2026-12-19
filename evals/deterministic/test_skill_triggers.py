@@ -122,6 +122,11 @@ MESSAGES = {
         "post the morning digest of open pull requests",
         "which pull requests have failing CI checks",
     ],
+    "travel-packing": [
+        "make a packing list for my five-day trip",
+        "give me a carry-on packing checklist with one laundry day",
+        "help me pack my luggage for a trip to Lisbon",
+    ],
 }
 
 
@@ -158,3 +163,12 @@ def test_pr_desk_skill_triggers():
     assert _loaded("morning PR digest")[:1] == ["pr-desk"]
     for message in EVERYDAY:
         assert "pr-desk" not in _loaded(message), message
+
+
+@pytest.mark.parametrize("message", [
+    "find flights for my trip to Lisbon",
+    "check the weather for my weekend trip",
+    "put laundry on my calendar tomorrow",
+])
+def test_travel_packing_skips_adjacent_requests(message):
+    assert "travel-packing" not in _loaded(message)
