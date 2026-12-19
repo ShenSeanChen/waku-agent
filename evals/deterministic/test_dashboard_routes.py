@@ -41,6 +41,7 @@ POST_ROUTES = {
     "/api/providers",
     "/api/compare/clear",
     "/api/compare/regrade",
+    "/api/compare/batch",
     "/api/compare/delete_run",
     # spec 015: judge one stored turn, on demand
     "/api/turn-evals/judge",

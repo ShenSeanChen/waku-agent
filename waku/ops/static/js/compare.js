@@ -17,6 +17,7 @@ try {
   const saved = JSON.parse(localStorage.getItem("waku_compare") || "null");
   if (saved){ compareState.message = saved.message ?? compareState.message;
               compareState.results = saved.results || null;
+              compareState.judgeModel = saved.judgeModel || compareState.judgeModel;
               // only restore columns that actually finished (drop any stale racing… ones)
               compareState.order = (saved.order || []).filter(s => saved.results && saved.results[s]); }
 } catch(e){}
@@ -46,7 +47,8 @@ function selectCompareModel(spec){
 }
 function saveCompare(){
   try { localStorage.setItem("waku_compare", JSON.stringify({
-    message: compareState.message, order: compareState.order, results: compareState.results})); } catch(e){}
+    message: compareState.message, order: compareState.order, results: compareState.results,
+    judgeModel: compareState.judgeModel})); } catch(e){}
 }
 
 // --- Compare history: past races + a cumulative per-model scoreboard, from the
@@ -195,7 +197,21 @@ const JUDGES = [
   {spec:"gemini:gemini-3.1-pro-preview", label:"Gemini 3.1 Pro"},
   {spec:"kimi:kimi-k3",                  label:"Kimi K3 (contestant)"},
 ];
-function setJudgeModel(spec){ compareState.judgeModel = spec; editing = false; render(); }
+function judgeOptions(pinned){
+  const options = new Map(JUDGES.map(judge => [judge.spec, judge.label]));
+  for (const {provider, model} of pinned){
+    const spec = `${provider}:${model}`;
+    if (!options.has(spec)) options.set(spec, `${model} (${provider})`);
+  }
+  return options;
+}
+
+function setJudgeModel(spec){
+  compareState.judgeModel = spec;
+  saveCompare();
+  editing = false;
+  render();
+}
 
 // Race over SSE so each column fills the MOMENT its model finishes — a slow or
 // broken contestant (e.g. a keyless provider) never blocks the others. Results
@@ -385,6 +401,8 @@ VIEWS.compare = function(d, sub){
 
 function modelArenaView(d){
   const pinned = compareModels(d);
+  const referees = judgeOptions(pinned);
+  if (!referees.has(compareState.judgeModel)) compareState.judgeModel = JUDGES[0].spec;
   const chips = pinned.length ? pinned.map(p => {
     const spec = `${p.provider}:${p.model}`, on = compareState.picked.has(spec);
     return `<label class="cmp-pick ${on?"on":""}"><input type="checkbox" ${on?"checked":""}
@@ -478,11 +496,12 @@ function modelArenaView(d){
         <input type="checkbox" ${compareState.apple?"checked":""} onchange="toggleApple()"> write to calendar</label>
       <label class="cmp-judge ${compareState.coding?"on":""}" title="Coding task: enables the delegate_task tool so the loop can hand real coding work to a pi sub-agent on this card's own model — the full harness runs (gate, tools), delegate_task is one of them">
         <input type="checkbox" ${compareState.coding?"checked":""} onchange="toggleCoding()"> coding (pi)</label>
-      <label class="cmp-judge ${compareState.judge?"on":""}" title="Grade each reply 0-10 for how well it serves the request (correctness, honesty, concision). One extra API call per column, by a referee that isn't racing.">
+      <label class="cmp-judge ${compareState.judge?"on":""}" title="Grade each reply 0-10 for how well it serves the request (correctness, honesty, concision). One extra API call per column. Choose a referee outside the race to avoid self-grading.">
         <input type="checkbox" ${compareState.judge?"checked":""} onchange="toggleJudge()"> grade &mdash; referee
         <select onchange="setJudgeModel(this.value)" onclick="event.stopPropagation()" ${compareState.judge?"":"disabled"}>
-          ${JUDGES.map(j=>`<option value="${j.spec}" ${(compareState.judgeModel||"openai:gpt-5.6-sol")===j.spec?"selected":""}>${esc(j.label)}</option>`).join("")}
+          ${Array.from(referees, ([spec, label]) => `<option value="${esc(spec)}" ${compareState.judgeModel===spec?"selected":""}>${esc(label)}</option>`).join("")}
         </select></label>
+      ${d.hosted ? "" : uiButton("Batch evaluation", {level: "secondary", onclick: "openBatchEvaluation()"})}
       ${uiButton(compareState.running?"Racing…":`Race ${n} model${n===1?"":"s"}`, {level: "primary", cls: "cmp-race",
         onclick: "runCompare()", attrs: (!n||compareState.running) ? "disabled" : ""})}
     </div>
