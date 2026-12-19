@@ -14,7 +14,7 @@ from rich.panel import Panel
 from rich.text import Text
 
 from waku.app import Waku
-from waku.loop.agent import credits_notice, text_with_sign_in
+from waku.loop.agent import connection_notice, credits_notice, text_with_sign_in
 
 console = Console()
 
@@ -95,9 +95,11 @@ def main() -> None:
         except Exception as exc:
             # Out of Waku credits (spec 042): one sentence with the link to
             # pay, then stop, because every next message would be refused too.
-            notice = credits_notice(exc)
+            # A provider we cannot reach at all (issue #363) gets the same
+            # treatment: a sentence with what to check, not a traceback.
+            notice = credits_notice(exc) or connection_notice(exc)
             if notice is None:
-                raise
+                raise  # a real bug still shows its traceback
             console.print(Text(notice))
             paused = True
             break
