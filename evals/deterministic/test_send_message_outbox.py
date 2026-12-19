@@ -140,7 +140,6 @@ def test_the_worker_gives_the_tool_its_run(tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()
     client = ScriptedClient([
-        response([text_block('{"retrieve": false, "query": "", "reason": "test"}')]),
         response([tool_block("send_message", {"to": "owner", "body": "Ana asked for a room."})],
                  stop_reason="tool_use"),
         response([text_block("I told Sean.")]),

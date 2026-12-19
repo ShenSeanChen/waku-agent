@@ -320,7 +320,6 @@ def test_batch_runs_through_respond_in_the_events_own_session(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
     client = ScriptedClient([
-        response([text_block('{"retrieve": false, "query": "", "reason": "test"}')]),
         response([text_block("Booked for six.")]),
     ])
     printed = []

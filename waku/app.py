@@ -91,6 +91,7 @@ class Waku:
         # Spec 009 A: a research turn searches Waku Memory before the model
         # starts. None without Waku Memory, and then nothing is searched.
         self.brain_search = search_via(self.mcp_bridge)
+        self.memory.has_remote_search = self.brain_search is not None
         self.brain_get = get_via(self.mcp_bridge)
         # A research report reaches Waku Memory one way, once a turn: from
         # the reply, through reports.save. The model's own remember tool

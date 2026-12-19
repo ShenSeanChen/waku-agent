@@ -748,9 +748,8 @@ def test_silent_reply_from_the_model_reaches_no_sender(tmp_path):
 
     home = tmp_path / "home"
     home.mkdir()
-    gate = response([text_block('{"retrieve": false, "query": "", "reason": "test"}')])
-    client = ScriptedClient([gate, response([text_block("Issue 12 is still open.")]),
-                             gate, response([text_block("SILENT")])])
+    client = ScriptedClient([response([text_block("Issue 12 is still open.")]),
+                             response([text_block("SILENT")])])
     run = AgentRun(lambda: make_waku(home, client=client, episodic_store="sqlite"),
                    log=lambda line: None)
     conn = connect(home)
