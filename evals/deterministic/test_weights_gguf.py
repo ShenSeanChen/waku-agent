@@ -224,7 +224,12 @@ def test_a_manifest_cannot_point_outside_the_blobs_folder(tmp_path):
     bad.write_text(json.dumps({"layers": [
         {"mediaType": "application/vnd.ollama.image.model", "digest": "sha256:../../secret.gguf"}]}))
     link_digest = "cd" * 32
-    (tmp_path / "blobs" / f"sha256-{link_digest}").symlink_to(outside)
+    try:
+        (tmp_path / "blobs" / f"sha256-{link_digest}").symlink_to(outside)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows symlinks require Developer Mode or administrator privileges")
+        raise
     linked = tmp_path / "manifests" / "registry.ollama.ai" / "library" / "linked" / "latest"
     linked.parent.mkdir(parents=True)
     linked.write_text(json.dumps({"layers": [
@@ -234,6 +239,7 @@ def test_a_manifest_cannot_point_outside_the_blobs_folder(tmp_path):
 
 def test_the_folder_is_ollamas_and_no_setting_moves_it(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setenv("OLLAMA_MODELS", "/etc")
     assert weights.models_root() == tmp_path / ".ollama" / "models"
 

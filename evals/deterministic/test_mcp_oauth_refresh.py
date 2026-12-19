@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import time
 from urllib.parse import parse_qs
 
@@ -259,7 +260,8 @@ def test_refreshed_tokens_are_written_private(tmp_path, monkeypatch):
     later(monkeypatch, 2 * HOUR)
     server.expire_access_tokens()
     asyncio.run(connect(a_turn(tmp_path, []), server))
-    assert storage._path.stat().st_mode & 0o777 == 0o600
+    if sys.platform != "win32":
+        assert storage._path.stat().st_mode & 0o777 == 0o600
     assert not storage._path.with_suffix(".tmp").exists()
 
 
