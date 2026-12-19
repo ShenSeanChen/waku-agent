@@ -94,6 +94,7 @@ STATIC_FILES: dict[str, tuple[str, str]] = {
     "login.css": ("login.css", "text/css"),
     "login.js": ("login.js", "text/javascript"),
     "setup.css": ("setup.css", "text/css"),
+    "setup.js": ("setup.js", "text/javascript"),
     "waku-mark.svg": ("waku-mark.svg", "image/svg+xml"),
     "design/tokens.css": ("design/tokens.css", "text/css"),
     "design/type.css": ("design/type.css", "text/css"),
@@ -261,8 +262,13 @@ class Gateway:
                  slack: slack.SlackRoutes | None = None,
                  connect: connect.Connect | None = None,
                  team_homes: team_homes.TeamHomeRoutes | None = None,
+                 mail_files: Callable[[object, object, object], dict] | None = None,
                  now: Callable[[], float] = time.time) -> None:
         self._config = config
+        # Spec 031 G8: Mail.files, or None when this server does not offer
+        # Gmail. The setup page then shows no list of mail files, and
+        # setup_page.MAIL_FILES_PATH answers 503.
+        self._mail_files = mail_files
         # Spec 032: None when config/gateway.env has no platform secret, or
         # no key to seal a team's Waku Memory key with. Every route under
         # /v1/team-homes then answers 503 with the reason.
@@ -473,6 +479,8 @@ class Gateway:
             return await self._connect_callback(request)
         if request.method == "POST" and path == connect.DISCONNECT_PATH:
             return await self._connect_disconnect(request)
+        if request.method == "POST" and path == setup_page.MAIL_FILES_PATH:
+            return await self._mail_files_change(request)
         if request.method == "GET" and path == "/":
             return answers.redirect("/login")
         return answers.refusal(request, 404, answers.NOT_FOUND)
@@ -491,7 +499,35 @@ class Gateway:
             connectors=[(vendor.name, vendor.title, state)
                         for vendor, state in self._connector_states(tenant)],
             connect_outcome=request.query.get("connect", ""),
-            connect_server=request.query.get("server", ""))
+            connect_server=request.query.get("server", ""),
+            mail_files=(self._store.mail_files(tenant.id)
+                        if tenant is not None and self._mail_files is not None else None))
+
+    async def _mail_files_change(self, request: web.Request) -> web.Response:
+        """POST /setup/mail-files {"action": "add" | "remove", "name": ...}:
+        the setup page's way to change the file names a mail draft may carry
+        (spec 031, task G8). The person's own session is the yes: the page is
+        theirs, signed in, and the CSRF pair has already refused another
+        site's page and a plain form. `list` is not offered here, because the
+        page shows the list itself."""
+        if self._mail_files is None:
+            return answers.json_error(503, setup_page.MAIL_FILES_OFF)
+        tenant = self._apex_tenant(request)
+        if tenant is None:
+            return answers.json_error(401, answers.NO_SESSION)
+        try:
+            payload = await request.json()
+        except ValueError:
+            payload = None
+        if (not isinstance(payload, dict)
+                or payload.get("action") not in setup_page.MAIL_FILES_ACTIONS):
+            return answers.json_error(400, setup_page.MAIL_FILES_BODY)
+        answer = self._mail_files(tenant.id, payload["action"], payload.get("name"))
+        if not answer.get("ok"):
+            return answers.harden(web.json_response(
+                {"ok": False, "error": answer.get("error", ""),
+                 "message": setup_page.mail_file_refusal(answer)}, status=400))
+        return answers.json_ok({"ok": True, "names": answer["names"]})
 
     async def _setup_link_api(self, request: web.Request) -> web.Response:
         """`POST /v1/setup-link`: a one-time way onto /setup, signed in, for
