@@ -913,6 +913,7 @@ def test_starter_list_names_each_vendors_own_server():
         "linear": ("https://mcp.linear.app/mcp", "oauth"),
         "notion": ("https://mcp.notion.com/mcp", "oauth"),
         "github": ("https://api.githubcopilot.com/mcp/", "GITHUB_PERSONAL_ACCESS_TOKEN"),
+        "floo": ("https://api.getfloo.com/mcp", "FLOO_KEY"),
     }
 
 
@@ -938,6 +939,12 @@ def test_starter_list_a_name_alone_is_enough_to_add_it(tmp_path):
                            "auth_env": "GITHUB_PERSONAL_ACCESS_TOKEN"}
     assert "GITHUB_PERSONAL_ACCESS_TOKEN" in github.next
     assert "https://" in github.next, "where the key comes from is one link away"
+
+    floo = connectors.add(tmp_path, "Floo")
+    assert floo.spec == {"name": "floo", "url": "https://api.getfloo.com/mcp",
+                         "auth_env": "FLOO_KEY"}
+    assert "FLOO_KEY" in floo.next
+    assert "https://" in floo.next, "where the key comes from is one link away"
 
 
 def test_starter_list_a_name_that_is_not_on_it_is_refused_with_the_names(tmp_path):
