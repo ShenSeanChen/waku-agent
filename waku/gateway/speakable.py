@@ -93,9 +93,9 @@ def _year(value: int) -> str:
 
 def _clock(hour: int, minute: int) -> str:
     """24-hour numbers to spoken 12-hour time, e.g. (14, 5) -> 'two oh five p.m.'."""
+    if minute == 0 and hour in (0, 12):
+        return "midnight" if hour == 0 else "noon"
     suffix = "a.m." if hour < 12 else "p.m."
-    if hour == 12 and minute == 0:
-        return "noon" if suffix == "p.m." else "midnight"
     hour12 = hour % 12 or 12
     if minute == 0:
         spoken = _number(hour12)
@@ -108,10 +108,7 @@ def _clock(hour: int, minute: int) -> str:
 
 def _clock_at(hour: int, minute: int, suffix: str) -> str:
     """A clock whose a.m./p.m. is written explicitly, so 12:00 is not guessed."""
-    if hour == 12 and minute == 0:
-        return "noon" if suffix.lower().startswith("p") else "midnight"
-    spoken = _clock(hour % 12 + (12 if suffix.lower().startswith("p") else 0), minute)
-    return spoken
+    return _clock(hour % 12 + (12 if suffix.lower().startswith("p") else 0), minute)
 
 
 def _date(year: int, month: int, day: int) -> str:
