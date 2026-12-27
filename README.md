@@ -161,6 +161,11 @@ Star the repo, join the [Discord](https://discord.gg/ebbdvSCXqu), and grab a
 community skills are all shaped to be first PRs; the easiest needs no Python at all
 (see [contributing a skill](CONTRIBUTING.md)).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/star-history-dark.svg">
+  <img src="docs/star-history-light.svg" alt="waku-agent GitHub stars over time" width="720">
+</picture>
+
 **Comment on an issue before you start** and it gets assigned to you, so two people
 never build the same thing.
 
