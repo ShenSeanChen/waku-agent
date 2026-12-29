@@ -214,7 +214,8 @@ flowchart LR
   written from an alias the mailbox has: the agent gives names, and the
   file's bytes go from Gmail to the platform and back, never to the
   container. `mail_attachable` keeps the list of allowed names and changes
-  it only after the owner's yes.
+  it only after the owner's yes; on hosted waku, where nobody can be asked
+  yet, the person changes the list on `/setup` instead.
 - **A team space's agent has a home on hosted waku** (spec 032 group A,
   `hosted/gateway/team_homes.py`). waku.one calls `POST /v1/team-homes` with
   the space and its agent's Waku Memory key, and the gateway makes one more

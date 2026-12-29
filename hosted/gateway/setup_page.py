@@ -17,6 +17,15 @@ Gmail is listed when this server holds its Google client (spec 031).
 Each has "Connect", or "Connected" once the gateway holds that person's
 tokens. The Connections page (spec 030) replaces this list.
 
+When this server offers Gmail, a signed-in person also sees the file names a
+mail draft may carry, and can add or remove one (spec 031, task G8). This is
+the fallback until hosted Waku can ask its person for a yes (spec 029, group
+C): the agent's own `mail_attachable` parks for that yes, which nobody can give
+here yet. Only that part of the page runs a script, setup.js from this origin,
+because a change must be a JSON POST: the gateway's CSRF pair (JSON and this
+host's Origin) then guards it like every other POST, and native form posts
+stay off. Without Gmail the page runs no script at all.
+
 EVERYTHING THAT IS NOT THIS FILE'S OWN TEXT IS ESCAPED. The workspace's name
 comes from Slack, and the outcome in `?slack=` comes from a URL anybody can
 write, so the outcome is looked up in a closed set and never shown itself.
@@ -31,6 +40,7 @@ from aiohttp import web
 
 from hosted.core.connectors import VENDORS
 from hosted.gateway import answers, connect, slack
+from hosted.gateway.mail import MAX_ALLOWED_NAMES
 from hosted.ports.control import SlackInstall
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "setup.html"
@@ -81,6 +91,35 @@ STATE_WORDS = {"done": "Done", "todo": "To do", "off": "Not available"}
 # No script-src, so default-src 'none' is what a script gets.
 POLICY = ("default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; "
           "form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+# The page with the list of mail files: its one script, from this origin, and
+# the one place it sends to. Still no inline script and no native form post.
+POLICY_WITH_SCRIPT = POLICY.replace(
+    "default-src 'none';", "default-src 'none'; script-src 'self'; connect-src 'self';")
+
+# Spec 031 G8: where the page's script changes the list of file names.
+#     POST /setup/mail-files {"action": "add" | "remove", "name": "<file name>"}
+#         -> {"ok": true, "names": [...]}
+#         or {"ok": false, "error": <code>, "message": <sentence>}
+MAIL_FILES_PATH = "/setup/mail-files"
+MAIL_FILES_ACTIONS = frozenset({"add", "remove"})
+MAIL_FILES_OFF = "Gmail is not available on this server."
+MAIL_FILES_BODY = 'Send {"action": "add" or "remove", "name": "<file name>"}.'
+MAIL_FILES_HEAD = "Files a mail draft may carry"
+MAIL_FILES_DETAIL = (
+    "Waku attaches a file to a draft only when you sent it from your Gmail before "
+    "and its exact name is on this list. Type the name as it shows in that mail, "
+    "with its ending. PDF, PNG and JPEG files only.")
+MAIL_FILES_EMPTY = "No file names yet."
+# What the person reads when a change is refused, by the code Mail.files gives.
+MAIL_FILE_REFUSALS = {
+    "bad_name": ("A file is named by its exact name with its ending, such as "
+                 "Media Kit.pdf, and without a folder."),
+    "file_type": "'{file}' is not a PDF, a PNG or a JPEG, and only those can be attached.",
+    "too_many_names": f"The list holds {MAX_ALLOWED_NAMES} names. Remove one first.",
+    "not_offered": MAIL_FILES_OFF,
+}
+MAIL_FILE_REFUSED = "That change was refused."
+SCRIPT_TAG = '<script src="/auth/static/setup.js" defer></script>\n'
 
 
 def _button(href: str, label: str, *, secondary: bool = False) -> str:
@@ -138,10 +177,42 @@ def _connectors(signed_in: bool, connectors: list[tuple[str, str, str]]) -> str:
             f'  <ol id="connectors">\n{items}  </ol>\n')
 
 
+def mail_file_refusal(answer: dict) -> str:
+    """The sentence for a change Mail.files refused. The file name in it is
+    the person's own text, and the page's script shows it as text."""
+    sentence = MAIL_FILE_REFUSALS.get(answer.get("error"), MAIL_FILE_REFUSED)
+    return sentence.format(file=answer.get("file", ""))
+
+
+def _mail_files(names: list[str] | None) -> str:
+    """The list of file names a draft may carry, with Remove and Allow, or
+    nothing when the person is not signed in or Gmail is not offered."""
+    if names is None:
+        return ""
+    items = "".join(
+        f'    <li data-file="{html.escape(name, quote=True)}">'
+        f'<span class="file">{html.escape(name)}</span>'
+        f'<button type="button" data-slot="button" class="secondary" '
+        f'data-remove="{html.escape(name, quote=True)}">Remove</button></li>\n'
+        for name in names)
+    if not items:
+        items = f'    <li class="empty">{html.escape(MAIL_FILES_EMPTY)}</li>\n'
+    return (f'  <h2 id="mail-files-head">{html.escape(MAIL_FILES_HEAD)}</h2>\n'
+            f'  <p class="detail">{html.escape(MAIL_FILES_DETAIL)}</p>\n'
+            f'  <ul id="mail-files" data-path="{MAIL_FILES_PATH}">\n{items}  </ul>\n'
+            '  <form id="mail-file-add">'
+            '<label for="mail-file-name">File name</label>'
+            '<input id="mail-file-name" name="name" type="text" maxlength="200" '
+            'autocomplete="off" required>'
+            '<button type="submit" data-slot="button">Allow</button></form>\n'
+            '  <p id="mail-files-status" role="status"></p>\n')
+
+
 def render(*, signed_in: bool, slack_on: bool, install: SlackInstall | None,
            outcome: str, login_url: str, dashboard_url: str,
            connectors: list[tuple[str, str, str]] | None = None,
-           connect_outcome: str = "", connect_server: str = "") -> web.Response:
+           connect_outcome: str = "", connect_server: str = "",
+           mail_files: list[str] | None = None) -> web.Response:
     # A workspace whose stored token cannot be opened is not connected: it
     # hears mentions and cannot answer. slack.check_tokens marks it.
     lost = signed_in and install is not None and install.needs_reconnect
@@ -195,9 +266,14 @@ def render(*, signed_in: bool, slack_on: bool, install: SlackInstall | None,
         outcome = connect_outcome
     notice = (f'  <p id="notice" role="status" data-outcome="{outcome}">'
               f"{html.escape(sentence)}</p>\n" if sentence else "")
+    # The list of mail files is the person's own, so only theirs is shown.
+    files = mail_files if signed_in else None
     body = (TEMPLATE.read_text(encoding="utf-8")
             .replace("@@NOTICE@@", notice).replace("@@STEPS@@", steps)
-            .replace("@@CONNECTORS@@", _connectors(signed_in, connectors)))
+            .replace("@@CONNECTORS@@", _connectors(signed_in, connectors))
+            .replace("@@MAIL_FILES@@", _mail_files(files))
+            .replace("@@SCRIPT@@", SCRIPT_TAG if files is not None else ""))
     response = web.Response(text=body, content_type="text/html", charset="utf-8")
-    response.headers["Content-Security-Policy"] = POLICY
+    response.headers["Content-Security-Policy"] = (POLICY if files is None
+                                                   else POLICY_WITH_SCRIPT)
     return answers.harden(response)

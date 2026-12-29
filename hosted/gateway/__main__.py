@@ -180,7 +180,8 @@ async def main() -> None:
                           verifier=verifier, forward=forwarder, turns=turns,
                           plans=plans,
                           memory_keys=WakuMemoryKeys(session, config.supabase_audience),
-                          slack=slack, connect=connectors, team_homes=homes)
+                          slack=slack, connect=connectors, team_homes=homes,
+                          mail_files=mail.files if mail is not None else None)
         # Adopt what is already running before the first request arrives, so
         # no container is orphaned and every idle timer starts fresh.
         try:

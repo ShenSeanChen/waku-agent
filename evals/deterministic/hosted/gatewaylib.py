@@ -49,6 +49,7 @@ from hosted.gateway.connect import Connect, VendorApi
 from hosted.gateway.forward import ContainerForwarder
 from hosted.gateway.identity import JwksVerifier
 from hosted.gateway.launch import Launcher
+from hosted.gateway.mail import GmailApi, Mail
 from hosted.gateway.secretbox import SecretBox
 from hosted.gateway.slack import SlackApi, SlackRoutes
 from hosted.gateway.store import ControlDb
@@ -368,6 +369,8 @@ class Harness:
         self.team_homes: TeamHomeRoutes | None = None
         # Spec 029 F: the GitHub App's client, as config/gateway.env gives it.
         self.connect_clients: dict[str, tuple[str, str]] = {}
+        # Mail.files when Gmail is one of the faked vendors (spec 031 G8).
+        self.mail_files = None
         # What a wake also calls, when a test wires a real Scheduler's kick.
         self.on_wake = lambda: None
         self.config = GatewayConfig(
@@ -391,7 +394,8 @@ class Harness:
                        forward=self.forwarder, turns=self.turns,
                        plans=self.plans, memory_keys=self.memory_keys,
                        slack=self.slack, connect=self.connect,
-                       team_homes=self.team_homes, now=self.clock)
+                       team_homes=self.team_homes, mail_files=self.mail_files,
+                       now=self.clock)
 
     def use_team_homes(self, secret: str | None = None) -> None:
         """Turn the /v1/team-homes routes on, with the fake platform secret
@@ -431,6 +435,13 @@ class Harness:
             key=bytes.fromhex(SLACK_TOKEN_KEY), apex_host=APEX, store=self.store,
             api=VendorApi(self.session), vendors=self.vendors(),
             clients=self.connect_clients, now=self.clock)
+        # As __main__.py does: Mail only when Connect offers Gmail, which
+        # needs the Google client as well as the vendor.
+        if "gmail" in self._fake_vendors and self.connect.vendor("gmail") is not None:
+            self.mail_files = Mail(
+                connect=self.connect,
+                api=GmailApi(self.session, base_url=self._fake_vendors["gmail"].url),
+                apex_host=APEX, store=self.store).files
         self.gateway = self._build_gateway()
 
     def use_slack(self, fake: FakeSlack, settings: SlackSettings | None = None) -> None:
