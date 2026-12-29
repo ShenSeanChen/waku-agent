@@ -105,12 +105,22 @@ async def connect(provider, server: FakeAuthServer) -> int:
 
 
 def signed_in_home(tmp_path, server: FakeAuthServer) -> FileTokenStorage:
-    """A home where `waku mcp login` has finished: a registration and a token."""
+    """A home where `waku mcp login` has finished: a registration and a token.
+
+    Since `mcp` 2.4 a sign-in also records, on the token, which authorization
+    server issued it and to which client, and the SDK refreshes a token only
+    at that server. This fake publishes no metadata, so the issuer a sign-in
+    records is the SDK's default token endpoint: `/token` on the MCP server's
+    host. An earlier `mcp` has no such fields and ignores them here.
+    """
     storage = FileTokenStorage(tmp_path, "waku_memory", URL)
     client = OAuthClientInformationFull(client_id="waku-client",
                                         redirect_uris=["http://127.0.0.1:41765/callback"])
     asyncio.run(storage.set_client_info(client))
-    asyncio.run(storage.set_tokens(server.sign_in()))
+    token = OAuthToken(**server.sign_in().model_dump(exclude_none=True),
+                       bound_issuer="https://memory.example.test/token",
+                       bound_client_id=client.client_id)
+    asyncio.run(storage.set_tokens(token))
     return storage
 
 
