@@ -131,6 +131,44 @@ def test_a_missing_query_falls_back_to_the_whole_message():
     assert query == "when am I meeting Alex?"
 
 
+@pytest.mark.parametrize("nullish", [
+    '{"retrieve": true, "query": null, "reason": "personal"}',
+    '{"retrieve": true, "query": "", "reason": "personal"}',
+])
+def test_a_null_query_falls_back_to_the_whole_message(nullish):
+    """A model that writes the query key but leaves it null/empty is the same
+    'yes with no keywords' the case above covers — `dict.get("query", message)`
+    only falls back when the key is absent, so a present-but-null query used to
+    reach the search as None and crash it (`None.lower()`). The search query
+    must always be a usable string."""
+    retrieve, query, _ = gate(nullish)
+    assert retrieve is True
+    assert query == "when am I meeting Alex?", "a null/empty query must not reach the search"
+
+
+def test_a_null_query_would_crash_the_search_if_it_reached_it(tmp_path):
+    """The end of the chain a null query used to reach: `gated_retrieve` hands
+    the gate's query straight to `facts.search`, which lowercases it. Driven
+    through the REAL parser with a scripted model, so this is the exact path a
+    turn takes — before the fix it died here with
+    `AttributeError: 'NoneType' object has no attribute 'lower'`."""
+    from waku.config import Settings
+    from waku.db import connect
+    from waku.memory import Memory
+
+    settings = Settings(home=tmp_path)
+    settings.ensure_home()
+    client = ScriptedClient([response([text_block(
+        '{"retrieve": true, "query": null, "reason": "a person is named"}')])])
+    memory = Memory(connect(tmp_path), settings, client=client)
+    memory.facts.add("acme", "Acme cut its price to $19.")
+
+    context = memory.gated_retrieve("when am I meeting Alex?")   # must not raise
+    assert memory.gate_query == "when am I meeting Alex?", \
+        "the message stands in for a null query"
+    assert isinstance(context, str)   # it returned a prompt block, did not crash
+
+
 # ---------- the prompt itself
 
 
