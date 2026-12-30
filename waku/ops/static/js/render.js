@@ -451,6 +451,8 @@ function userBubble(m){
   return `<div class="bubble">${src ? `<span class="bubble-src">${src}</span>` : ""}${esc(said || raw)}</div>`;
 }
 function renderChatLog(){
+  // embed.js: the framing page's bird card stands in for the empty line.
+  if (!CHAT.length && typeof BRIEF_ABOVE !== "undefined" && BRIEF_ABOVE) return "";
   if (!CHAT.length)
     return `<div class="empty" style="padding:calc(var(--spacing) * 1.5) calc(var(--spacing) * 0.5)">${
       document.body.classList.contains("embed")   // the embedded chat has no tabs to point at
