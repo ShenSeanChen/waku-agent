@@ -14,7 +14,9 @@ There are two setups, and `senders.configured` picks one:
 
 Each is one HTTP request through the standard library, so sending does not
 need the extra [slack] that receiving does. Both have been run against fake
-answers, never against a live workspace.
+answers, never against a live workspace. A long reply is converted to Mrkdwn
+first and then cut at line ends, so no part crosses Slack's text limit and
+no part ends inside a mark.
 
 With your own app, a row whose target holds a "request" (spec 035) is drawn
 as Block Kit: the title, the reason and the link, the exact text to be
@@ -29,7 +31,7 @@ from __future__ import annotations
 
 from waku.alwayson.outbox import Message
 from waku.alwayson.senders import Post, SendFailed, post_json
-from waku.alwayson.senders.format import slack_mrkdwn
+from waku.alwayson.senders.format import parts, slack_mrkdwn
 
 URL = "https://slack.com/api/chat.postMessage"
 # A row whose target holds "update_ts" edits that message instead. The bot
@@ -83,6 +85,16 @@ def _payload(message: Message, text: str) -> dict:
     return payload
 
 
+def reply_parts(body: str) -> list[str]:
+    """The reply as Slack mrkdwn pieces of at most HOSTED_MAX_CHARS.
+
+    Convert first, then cut at line ends: `&` becomes `&amp;` and a link
+    becomes `<url|text>`, so cutting the converted text keeps both whole and
+    escaping can never push a piece over the limit. Slack marks do not span
+    lines, so a cut at a line end does not land inside one."""
+    return parts(slack_mrkdwn(body), HOSTED_MAX_CHARS) or [""]
+
+
 def make(bot_token: str, post: Post = post_json):
     def send(message: Message) -> str:
         if ts := message.target.get("update_ts"):
@@ -93,13 +105,17 @@ def make(bot_token: str, post: Post = post_json):
             if not answer.get("ok"):
                 raise SendFailed(f"Slack refused: {answer.get('error') or 'no reason'}")
             return str(answer.get("ts") or ts)
-        payload = _payload(message, slack_mrkdwn(message.body))
-        if isinstance(request := message.target.get("request"), dict):
-            payload["blocks"] = request_blocks(request)
-        answer = post(URL, payload, {"Authorization": f"Bearer {bot_token}"})
-        if not answer.get("ok"):   # Slack answers 200 and says no in the body
-            raise SendFailed(f"Slack refused: {answer.get('error') or 'no reason'}")
-        return str(answer.get("ts") or "")
+        request = message.target.get("request")
+        timestamp = ""
+        for index, text in enumerate(reply_parts(message.body)):
+            payload = _payload(message, text)
+            if index == 0 and isinstance(request, dict):
+                payload["blocks"] = request_blocks(request)
+            answer = post(URL, payload, {"Authorization": f"Bearer {bot_token}"})
+            if not answer.get("ok"):   # Slack answers 200 and says no in the body
+                raise SendFailed(f"Slack refused: {answer.get('error') or 'no reason'}")
+            timestamp = timestamp or str(answer.get("ts") or "")
+        return timestamp
 
     return send
 
@@ -112,9 +128,8 @@ def make_hosted(base_url: str, platform_token: str, post: Post = post_json):
     def send(message: Message) -> None:
         if message.target.get("update_ts"):
             return   # the platform has no edit route yet (spec 041)
-        body = slack_mrkdwn(message.body)
-        for start in range(0, len(body), HOSTED_MAX_CHARS):
-            answer = post(url, _payload(message, body[start:start + HOSTED_MAX_CHARS]),
+        for text in reply_parts(message.body):
+            answer = post(url, _payload(message, text),
                           {"Authorization": f"Bearer {platform_token}"})
             if not answer.get("ok"):
                 error = answer.get("error")
