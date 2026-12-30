@@ -43,6 +43,7 @@ Changelog = "https://github.com/ShenSeanChen/waku-agent/releases"
 waku = "waku.__main__:main"
 
 [project.optional-dependencies]
+batch = ["openpyxl>=3.1.5", "defusedxml>=0.7.1"]
 # Eval pillar: LLM-as-judge (deterministic evals need only pytest)
 eval = [
     "pytest>=8.0",

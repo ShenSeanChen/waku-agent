@@ -80,6 +80,7 @@ EXPECTED = {
     "/api/compare": "block",
     "/api/compare/clear": "block",
     "/api/compare/regrade": "block",
+    "/api/compare/batch": "block",
     "/api/compare/delete_run": "block",
     "/api/compare/stream": "block",
     "/api/memory-arena": "block",

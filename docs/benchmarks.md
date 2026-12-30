@@ -234,6 +234,9 @@ the same way a normal loop does.
 The Quality axis grades each reply 0–10 + a one-line reason via
 [`waku/ops/judge.py`](../waku/ops/judge.py). The referee is **switchable from the
 arena** (the dropdown next to the "grade" toggle) and defaults to **gpt-5.6-sol**.
+The dropdown includes models pinned under **Models → Your models**, including
+OpenAI-compatible endpoints configured as **Local**. The selection is saved in
+the browser and used for new races and when you choose **Re-grade run**.
 
 **Why not K3 as the judge:** you can't test K3 with K3 as the grader — a
 contestant judging its own round isn't credible, and (we hit this live) K3 was
@@ -444,3 +447,19 @@ Two races, two models, known token counts:
 Running `aggregate()` on these inputs reproduces every bold number exactly — the
 scoreboard math is correct. (Re-verify anytime with the worked-example script in
 the commit that added this section.)
+
+## Batch evaluation in the local dashboard
+
+Install the Excel extra with `uv sync --extra batch`, then open **Model race → Batch evaluation**.
+Download the template and keep the headers `评测用例`, `参考答案`, and `评分标准`.
+Fill in each question and reference answer. Leave the last cell blank to use only
+the shared rubric. The shared rubric is optional. When both are blank, the referee
+scores correctness (6), completeness (2) and clarity (2). Choose pinned contestants and a referee. Contestants receive
+only the question in independent text calls, without agent tools or memory.
+The referee sees the answer, reference and grading instructions.
+
+Keep the tab open during evaluation. History is local to this browser and origin.
+Export the Excel or HTML report before clearing site data. Average score (0–10)
+and accuracy use graded answers, so check coverage alongside them. Stability
+measures agreement on correctness across completed repeats, including repeated
+wrong answers. Reported costs are estimates.
