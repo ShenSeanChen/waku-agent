@@ -17,6 +17,9 @@ SPOKEN = [
         "Norway versus England Saturday the eleventh ten a.m. to noon",
     ),
     ("14:05", "two oh five p.m."),
+    ("00:00", "midnight"),
+    ("00:01", "twelve oh one a.m."),
+    ("12:00", "noon"),
     ("12:00 a.m.", "midnight"),
     ("12:00 p.m.", "noon"),
     ("July 14, 2026", "July fourteenth, twenty twenty six"),
@@ -110,6 +113,10 @@ REPLIES = [
             "Created event July fourteenth, twenty twenty six at nine a.m. "
             "to July fourteenth, twenty twenty six at ten a.m."
         ),
+    ),
+    (
+        "Backup starts at 2026-07-14T00:00.",
+        "Backup starts at July fourteenth, twenty twenty six at midnight.",
     ),
 ]
 
