@@ -13,13 +13,13 @@ function subtabBar(view, tabs, active){
 // A raw SQLite table, scrollable, with the column names AS the sticky headers
 // so the schema lines up over its data instead of floating above it.
 function dbTable(t){
-  if (!t.sample.length) return uiCard(`<span class="empty">empty — no rows yet</span>`);
+  if (!t.sample.length) return uiCard(`<span class="empty">${esc(tr("empty — no rows yet"))}</span>`);
   const cols = t.columns.map(c => `${esc(c)}${
     t.types&&t.types[c]?`<small>${esc(t.types[c].toLowerCase())}</small>`:""}`);
   const rows = t.sample.map(r => t.columns.map(c =>
     `<span class="dbcell">${esc(String(r[c]??"").slice(0,120))}</span>`));
-  return `<div class="scrolly">${uiTable(cols, rows)}</div>
-    <div class="meta" style="margin-top:calc(var(--spacing) * 1.5)">showing ${t.sample.length} of ${t.count} row${t.count===1?"":"s"} (newest first)</div>`;
+  return `<div class="scrolly">${uiTable(cols, rows, {rawCols: true})}</div>
+    <div class="meta" style="margin-top:calc(var(--spacing) * 1.5)">${esc(tr(t.count === 1 ? "showing {shown} of {total} row (newest first)" : "showing {shown} of {total} rows (newest first)", {shown: t.sample.length, total: t.count}))}</div>`;
 }
 // The raw SQLite rows behind a page, closed until asked for. Each page that
 // lists a table's rows carries its own raw view, so no page exists only to
@@ -31,9 +31,9 @@ function rawRows(d, name, note = ""){
   const t = ((d.db || {}).tables || []).find(x => x.name === name);
   if (!t) return "";
   return `<details class="raw" ${rawOpen[name] ? "open" : ""} ontoggle="rawToggle('${esc(name)}', this)">
-    <summary>Raw rows · <code>${esc(name)}</code> table · ${t.count}</summary>
-    <div class="meta" style="margin:var(--space-2) 0">${note || "These are the same rows as above, as SQLite stores them in <code>state.db</code>."}
-      Ask your own question in the ${uiLink("SQL console", "#sql")}.</div>${dbTable(t)}</details>`;
+    <summary>${tr("Raw rows · {name} table · {count}", {name: `<code>${esc(name)}</code>`, count: t.count})}</summary>
+    <div class="meta" style="margin:var(--space-2) 0">${note || tr("These are the same rows as above, as SQLite stores them in {db}.", {db: "<code>state.db</code>"})}
+      ${tr("Ask your own question in the {link}.", {link: uiLink("SQL console", "#sql")})}</div>${dbTable(t)}</details>`;
 }
 const DB_DESC = {
   calendar_events: "events the create_event tool wrote (the flagship task)",
@@ -54,12 +54,10 @@ const QUERY_EXAMPLES = [
   "SELECT session_id, COUNT(*) FROM chat_log GROUP BY session_id",
 ];
 function dbQueryView(){
-  return `<div class="meta" style="margin-bottom:var(--space-2)">A read-only SQL console over <code>state.db</code>
-      (the Supabase-editor idea, scoped down). Only <code>SELECT</code> runs — the file is opened read-only,
-      so nothing here can change your data.</div>
+  return `<div class="meta" style="margin-bottom:var(--space-2)">${tr("A read-only SQL console over {db} (the Supabase-editor idea, scoped down). Only {sel} runs — the file is opened read-only, so nothing here can change your data.", {db: "<code>state.db</code>", sel: "<code>SELECT</code>"})}</div>
     <textarea class="sqlbox" id="sqlbox" spellcheck="false" onfocus="markEditing()" oninput="markEditing()">${esc(QUERY_EXAMPLES[0])}</textarea>
     <div style="margin:var(--space-2) 0">${uiButton("Run", {level: "primary", onclick: "runQuery()"})}
-      <span class="meta" style="margin-left:var(--space-3)">try: ${QUERY_EXAMPLES.map(q=>`<span class="qexample" onclick="qFill(this.textContent)">${esc(q)}</span>`).join(" &nbsp; ")}</span></div>
+      <span class="meta" style="margin-left:var(--space-3)">${esc(tr("try:"))} ${QUERY_EXAMPLES.map(q=>`<span class="qexample" onclick="qFill(this.textContent)">${esc(q)}</span>`).join(" &nbsp; ")}</span></div>
     <div id="qout"></div>`;
 }
 
@@ -69,13 +67,13 @@ async function runQuery(){
   editing = true;   // keep the 5s refresh from wiping the query + results
   const sql = (document.getElementById("sqlbox")||{}).value || "";
   const out = document.getElementById("qout");
-  out.innerHTML = `<div class="meta">running…</div>`;
+  out.innerHTML = `<div class="meta">${esc(tr("running…"))}</div>`;
   const r = await postJSON("/api/query", {sql});
   if (r.error){ out.innerHTML = uiCard(`<span class="empty" style="color:var(--bad)">${esc(r.error)}</span>`); return; }
-  if (!r.rows.length){ out.innerHTML = uiCard(`<span class="empty">0 rows</span>`); return; }
+  if (!r.rows.length){ out.innerHTML = uiCard(`<span class="empty">${esc(tr("0 rows"))}</span>`); return; }
   out.innerHTML = `<div class="scrolly">${uiTable(r.columns.map(esc),
-    r.rows.map(row => row.map(v => `<span class="dbcell">${esc(String(v).slice(0,120))}</span>`)))}</div>
-    <div class="meta" style="margin-top:calc(var(--spacing) * 1.5)">${r.rows.length} row(s)</div>`;
+    r.rows.map(row => row.map(v => `<span class="dbcell">${esc(String(v).slice(0,120))}</span>`)), {rawCols: true})}</div>
+    <div class="meta" style="margin-top:calc(var(--spacing) * 1.5)">${esc(tr("{n} row(s)", {n: r.rows.length}))}</div>`;
 }
 
 // --- Memory sub-tabs. Memory is the friendly, per-pillar view of what persists;
@@ -84,49 +82,50 @@ async function runQuery(){
 // outside one every agent of the person's reads.
 function memWhich(d){
   const w = d.waku_memory || {};
-  const n = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-  const local = uiCard(`<span>Waku Agent's own memory, in ${reveal("","the .waku folder")}.
-      ${n(d.facts.length, "fact")}, ${n(d.episodes.length, "episode")}, ${n(d.skills.length, "skill")}.
-      It works offline, and only this agent reads it.</span>`, {title: "On this machine", cls: "box"});
+  const local = uiCard(`<span>${tr("Waku Agent's own memory, in {folder}. {facts}, {episodes}, {skills}. It works offline, and only this agent reads it.", {
+      folder: reveal("", tr("the .waku folder")),
+      facts: esc(tr(d.facts.length === 1 ? "{n} fact" : "{n} facts", {n: d.facts.length})),
+      episodes: esc(tr(d.episodes.length === 1 ? "{n} episode" : "{n} episodes", {n: d.episodes.length})),
+      skills: esc(tr(d.skills.length === 1 ? "{n} skill" : "{n} skills", {n: d.skills.length})),
+    })}</span>`, {title: "On this machine", cls: "box"});
   const how = w.mode === "plugin" || w.by_plugin
-    ? "The Waku plugin sends each turn, and Waku Memory picks what to keep."
-    : w.mode === "off" ? "Nothing is sent." : "Waku Agent sends each fact it keeps.";
-  const shared = uiCard(`<span>An outside memory that every agent of yours reads: Claude Code, Codex, the phone app.
+    ? tr("The Waku plugin sends each turn, and Waku Memory picks what to keep.")
+    : w.mode === "off" ? tr("Nothing is sent.") : tr("Waku Agent sends each fact it keeps.");
+  const shared = uiCard(`<span>${esc(tr("An outside memory that every agent of yours reads: Claude Code, Codex, the phone app."))}
       ${w.connected
-        ? `${uiBadge("connected", "ok")} ${w.account ? esc(w.account) + ". " : ""}${how}`
-        : `${uiBadge("not connected", "neutral")} Everything stays on this machine.`}</span>`,
+        ? `${uiBadge("connected", "ok")} ${w.account ? esc(w.account) + ". " : ""}${esc(how)}`
+        : `${uiBadge("not connected", "neutral")} ${esc(tr("Everything stays on this machine."))}`}</span>`,
     {title: "Waku Memory, shared",
-     action: w.connected ? `<a class="link" href="https://www.waku.one/memories" target="_blank" rel="noopener noreferrer">open waku.one</a>`
+     action: w.connected ? `<a class="link" href="https://www.waku.one/memories" target="_blank" rel="noopener noreferrer">${esc(tr("open waku.one"))}</a>`
                          : uiLink("how to connect", "#connections/waku-memory"), cls: "box"});
   return `<div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr));margin-bottom:var(--space-3)">${local}${shared}</div>`;
 }
 function memOverview(d){
   const s = d.stats;
   const pillars = [
-    ["Semantic","semantic",d.facts.length+" facts","durable, distilled facts about you and your people"],
-    ["Episodic","episodic",d.episodes.length+" episodes","one dated summary per consolidation — stays small on purpose"],
-    ["Procedural","skills",d.skills.length+" skills","SKILL.md files loaded only when relevant — how to act"],
-  ].map(([t,sub,n,desc]) => uiCard(`<span>${desc}</span>`,
-      {title: t, action: uiLink(n, `#memory/${sub}`), cls: "box"})).join("");
-  return memWhich(d) + uiNotice("note", `<b>One file underneath.</b>
-      <div class="r">What Waku remembers is rows in <code>.waku/state.db</code>: facts and episodes, searchable
-      by keyword (FTS5). Each tab here is the readable view, and the raw rows are at the foot of
-      ${uiLink("Semantic", "#memory/semantic")} and ${uiLink("Episodic", "#memory/episodic")}.
-      <br><br>Some assistants (Hermes) keep memory as a single <code>MEMORY.md</code> file. Waku keeps
-      the queryable source in <code>state.db</code> <b>and</b> writes a
-      human-readable ${reveal("MEMORY.md","MEMORY.md")} mirror after every turn — so you get both: a real file
-      you can open, backed by a sturdy database.</div>`) + `
-    <h2>The three pillars</h2>
+    ["Semantic","semantic",tr("{n} facts", {n: d.facts.length}),tr("durable, distilled facts about you and your people")],
+    ["Episodic","episodic",tr("{n} episodes", {n: d.episodes.length}),tr("one dated summary per consolidation — stays small on purpose")],
+    ["Procedural","skills",tr("{n} skills", {n: d.skills.length}),tr("SKILL.md files loaded only when relevant — how to act")],
+  ].map(([title,sub,n,desc]) => uiCard(`<span>${esc(desc)}</span>`,
+      {title, action: uiLink(n, `#memory/${sub}`), cls: "box"})).join("");
+  return memWhich(d) + uiNotice("note", `<b>${esc(tr("One file underneath."))}</b>
+      <div class="r">${tr("What Waku remembers is rows in {db}: facts and episodes, searchable by keyword (FTS5). Each tab here is the readable view, and the raw rows are at the foot of {semantic} and {episodic}.", {
+        db: "<code>.waku/state.db</code>",
+        semantic: uiLink("Semantic", "#memory/semantic"),
+        episodic: uiLink("Episodic", "#memory/episodic"),
+      })}<br><br>${tr("Some assistants (Hermes) keep memory as a single {mem} file. Waku keeps the queryable source in {db} and writes a human-readable {mirror} mirror after every turn — so you get both: a real file you can open, backed by a sturdy database.", {
+        mem: "<code>MEMORY.md</code>",
+        db: "<code>state.db</code>",
+        mirror: reveal("MEMORY.md","MEMORY.md"),
+      })}</div>`) + `
+    <h2>${esc(tr("The three pillars"))}</h2>
     <div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">${pillars}</div>
-    <h2>Retrieval gate — does this turn even need memory?</h2>${gateSplit(s)}
-    <div class="meta" style="margin-top:var(--space-2)">A cheap model decides <b>if</b> a turn needs memory at all, before any lookup —
-      this is memory <i>retrieval</i>, the hero decision. (The Observability page charts the same skip/retrieve
-      numbers as an operational metric; the decision itself is memory's.)</div>
-    <div class="meta" style="margin-top:var(--space-3)">Files: ${reveal("state.db","state.db")} · ${reveal("MEMORY.md","MEMORY.md")} · ${reveal("SOUL.md","SOUL.md")} · ${reveal("skills","skills/")}</div>`;
+    <h2>${esc(tr("Retrieval gate — does this turn even need memory?"))}</h2>${gateSplit(s)}
+    <div class="meta" style="margin-top:var(--space-2)">${esc(tr("A cheap model decides if a turn needs memory at all, before any lookup — this is memory retrieval, the hero decision. (The Observability page charts the same skip/retrieve numbers as an operational metric; the decision itself is memory's.)"))}</div>
+    <div class="meta" style="margin-top:var(--space-3)">${esc(tr("Files:"))} ${reveal("state.db","state.db")} · ${reveal("MEMORY.md","MEMORY.md")} · ${reveal("SOUL.md","SOUL.md")} · ${reveal("skills","skills/")}</div>`;
 }
 function memSemantic(d){
-  let h = `<div class="meta" style="margin-bottom:var(--space-3)">Durable facts distilled from what you tell Waku —
-    the smallest, most-reused store. Edit or forget any of them; changes are live next turn.</div>`;
+  let h = `<div class="meta" style="margin-bottom:var(--space-3)">${esc(tr("Durable facts distilled from what you tell Waku — the smallest, most-reused store. Edit or forget any of them; changes are live next turn."))}</div>`;
   // editFact (memory.js) finds the row #fact-N, swaps its .fc for a textarea
   // and its last cell for save/cancel, so the row carries the id.
   h += uiTable(["subject", "fact", "source", ""], d.facts.map(f => ({id: `fact-${f.id}`, cells: [
@@ -139,23 +138,24 @@ function memSemantic(d){
 }
 function memEpisodic(d){
   const src = d.episodes_source || "sqlite";
-  let h = `<div class="meta" style="margin-bottom:var(--space-2)">backend: ${uiBadge(esc(src), "value")}</div>`;
-  if (d.episodes_error) h += uiCard(`<span class="empty">Could not read episodes from Notion: ${esc(d.episodes_error)}</span>`);
-  h += uiNotice("note", `<b>Why is this small?</b> <span class="r">Episodic memory holds one <i>distilled</i> summary per
-    consolidation, not every message. The raw, blow-by-blow conversation lives in the
-    ${uiLink("<code>chat_log</code> table", "#gateway")}
-    (the big one), under Gateway — episodes are its highlights.</span>`);
+  let h = `<div class="meta" style="margin-bottom:var(--space-2)">${esc(tr("backend:"))} ${uiBadge(esc(src), "value")}</div>`;
+  if (d.episodes_error) h += uiCard(`<span class="empty">${esc(tr("Could not read episodes from Notion: {err}", {err: d.episodes_error}))}</span>`);
+  h += uiNotice("note", `<b>${esc(tr("Why is this small?"))}</b> <span class="r">${tr("Episodic memory holds one distilled summary per consolidation, not every message. The raw, blow-by-blow conversation lives in the {table} (the big one), under Gateway — episodes are its highlights.", {
+    table: uiLink("<code>chat_log</code> table", "#gateway"),
+  })}</span>`);
   h += uiTable(["date","episode",""], d.episodes.map(e => [
     `<span class="meta">${esc(e.happened_at)}</span>`, esc(e.summary),
     uiButton("delete", {level: "tertiary", size: "sm", danger: true, onclick: `delMem('delete_episode','${e.id}')`}),
   ]), {empty: "no episodes yet"});
   return h + rawRows(d, "episodes", d.episodes_source === "notion"
-    ? "Episodes live in Notion now. These rows are the old local copy in <code>state.db</code>." : "");
+    ? tr("Episodes live in Notion now. These rows are the old local copy in {db}.", {db: "<code>state.db</code>"}) : "");
 }
 function memSkills(d){
-  let h = `<div class="meta" style="margin-bottom:var(--space-3)">Procedural memory — markdown instructions loaded
-    only when a message matches. Add your own three ways: teach Waku in chat (it calls
-    <code>create_skill</code>), edit a skill below, or drop a <code>SKILL.md</code> into ${reveal("skills","the skills folder")}.</div>`;
+  let h = `<div class="meta" style="margin-bottom:var(--space-3)">${tr("Procedural memory — markdown instructions loaded only when a message matches. Add your own three ways: teach Waku in chat (it calls {tool}), edit a skill below, or drop a {file} into {folder}.", {
+    tool: "<code>create_skill</code>",
+    file: "<code>SKILL.md</code>",
+    folder: reveal("skills", tr("the skills folder")),
+  })}</div>`;
   h += d.skills.map((sk,i) => {
     const full = `---
 name: ${sk.name}
@@ -170,49 +170,52 @@ ${sk.body}`;
         oninput="dirty('sksave-${i}')" onfocus="markEditing()">${esc(full)}</textarea>
       <div style="margin-top:var(--space-2)">${uiButton("Save SKILL.md", {level: "primary", onclick: `saveSkill(${i})`, attrs: `id="sksave-${i}" disabled`})}
         <span class="meta" id="skmsg-${i}" style="margin-left:var(--space-2)">${esc(sk.rel)}</span></div>`);
-  }).join("") || uiCard(`<span class="empty">no skills loaded</span>`);
+  }).join("") || uiCard(`<span class="empty">${esc(tr("no skills loaded"))}</span>`);
   return h;
 }
 function memSoul(d){
-  return `<div class="meta" style="margin-bottom:var(--space-3)">SOUL.md is Waku's persona — the system prompt it
-    loads every turn. Editing it changes who your Waku is. Changes are live next turn.</div>
+  return `<div class="meta" style="margin-bottom:var(--space-3)">${esc(tr("SOUL.md is Waku's persona — the system prompt it loads every turn. Editing it changes who your Waku is. Changes are live next turn."))}</div>
     ${uiCard(`<textarea id="soul" class="editor" style="min-height:260px"
       oninput="dirty('soul-save')" onfocus="markEditing()">${esc(d.soul||"")}</textarea>
     <div style="margin-top:var(--space-2)">${uiButton("Save SOUL.md", {level: "primary", onclick: "saveSoul()", attrs: 'id="soul-save" disabled'})}
       <span class="meta" id="soul-msg" style="margin-left:var(--space-2)"></span></div>`)}
-    <div class="meta" style="margin-top:var(--space-2)">${reveal("SOUL.md","open SOUL.md in your editor")}</div>`;
+    <div class="meta" style="margin-top:var(--space-2)">${reveal("SOUL.md", tr("open SOUL.md in your editor"))}</div>`;
 }
 function memConsolidation(d){
   const distilled = d.facts.filter(f => f.source==="consolidation");
-  let h = uiCard(`<b>How it works.</b> <span class="r prose">Every ${d.consolidate_every} exchanges,
-    a cheap model reads the unconsolidated ${"<code>chat_log</code>"} and distills it into durable
-    <b>facts</b> (semantic) plus one <b>episode</b> (episodic). Batching keeps it cheap and gives the
-    summarizer enough context to pick what's worth keeping.</span>`);
+  let h = uiCard(`<b>${esc(tr("How it works."))}</b> <span class="r prose">${tr("Every {n} exchanges, a cheap model reads the unconsolidated {table} and distills it into durable facts (semantic) plus one episode (episodic). Batching keeps it cheap and gives the summarizer enough context to pick what's worth keeping.", {
+    n: d.consolidate_every,
+    table: "<code>chat_log</code>",
+  })}</span>`);
   h += `<div style="margin-top:var(--space-3)">${uiStatBand([
     {label:"messages queued", value:d.chat_pending},
     {label:"trigger threshold", value:d.consolidate_every*2},
     {label:"facts from consolidation", value:distilled.length},
     {label:"episodes total", value:d.episodes.length},
   ])}</div>`;
-  h += `<h2>Facts it distilled</h2>`;
+  h += `<h2>${esc(tr("Facts it distilled"))}</h2>`;
   h += table(["subject","fact","when"], distilled.map(f =>
     `<tr><td><code>${esc(f.subject)}</code></td><td>${esc(f.content)}</td><td class="meta">${esc((f.created_at||"").slice(0,10))}</td></tr>`));
-  h += `<div class="meta" style="margin-top:var(--space-2)">This is a memory operation, shown here. Each run is also
-    ${uiLink("traced", "#observability/turns")} (Observability) and can be scored by the judge evals.</div>`;
+  h += `<div class="meta" style="margin-top:var(--space-2)">${tr("This is a memory operation, shown here. Each run is also {link} (Observability) and can be scored by the judge evals.", {
+    link: uiLink("traced", "#observability/turns"),
+  })}</div>`;
   return h;
 }
 
 // Tools ▸ Results: the artifacts tool calls produced (kept distinct from the
 // tools themselves — the old tab conflated capability with output).
 function toolsResults(d){
-  let h = `<div class="meta" style="margin-bottom:var(--space-2)">What tool calls actually wrote. These are results, not the tools.</div>`;
-  h += `<h2>Calendar events <span class="meta" style="font-weight:400">· from create_event</span></h2>`;
+  let h = `<div class="meta" style="margin-bottom:var(--space-2)">${esc(tr("What tool calls actually wrote. These are results, not the tools."))}</div>`;
+  h += `<h2>${esc(tr("Calendar events"))} <span class="meta" style="font-weight:400">· ${esc(tr("from create_event"))}</span></h2>`;
   h += table(["event","start","end","with"], d.calendar.map(e =>
     `<tr><td>${esc(e.title)}</td><td class="meta">${esc(e.start)}</td><td class="meta">${esc(e.end)}</td><td>${esc(e.attendees)}</td></tr>`));
-  h += `<div class="meta" style="margin-bottom:var(--space-4)">also written to <code>calendar.ics</code> — ${reveal("calendar.ics","reveal calendar.ics in Finder")} (double-click to import into Calendar.app)</div>`;
-  h += `<h2>Outbox — drafted messages <span style="font-weight:400;text-transform:none;letter-spacing:0">· ${reveal("outbox","open the outbox folder")}</span></h2>`;
+  h += `<div class="meta" style="margin-bottom:var(--space-4)">${tr("also written to {ics} — {reveal} (double-click to import into Calendar.app)", {
+    ics: "<code>calendar.ics</code>",
+    reveal: reveal("calendar.ics", tr("reveal calendar.ics in Finder")),
+  })}</div>`;
+  h += `<h2>${esc(tr("Outbox — drafted messages"))} <span style="font-weight:400;text-transform:none;letter-spacing:0">· ${reveal("outbox", tr("open the outbox folder"))}</span></h2>`;
   h += d.outbox.length ? d.outbox.map(o => uiCard(`<span class="u">${esc(o.name)}</span><div class="r">${esc(o.text)}</div>`)).join("")
-                       : uiCard(`<span class="empty">no drafted messages</span>`);
+                       : uiCard(`<span class="empty">${esc(tr("no drafted messages"))}</span>`);
   return h + rawRows(d, "calendar_events");
 }
 // What each of the four hook moments is, in the words a person would use.
@@ -221,25 +224,26 @@ const HOOK_WHEN = {SessionStart: "Session start", UserPromptSubmit: "Each messag
 
 function toolsHooks(t){
   const k = t.hooks || {rows: [], skipped: []};
-  let h = uiNotice("note", `<b>Hooks — calls Waku makes by itself.</b>
-    <div class="r">A tool is called when the model decides to. A hook is called at a fixed moment of every turn,
-    whatever the model decides. Plugins declare them. This tab lists the hooks that exist;
-    ${uiLink("Observability ▸ Turns", "#observability/turns")} shows each time one ran.</div>`);
+  let h = uiNotice("note", `<b>${esc(tr("Hooks — calls Waku makes by itself."))}</b>
+    <div class="r">${tr("A tool is called when the model decides to. A hook is called at a fixed moment of every turn, whatever the model decides. Plugins declare them. This tab lists the hooks that exist; {link} shows each time one ran.", {
+      link: uiLink("Observability ▸ Turns", "#observability/turns"),
+    })}</div>`);
   h += uiTable(["When", "Plugin", "Calls", "Last run"], (k.rows || []).map(r => {
-    const when = `${esc(HOOK_WHEN[r.event] || r.event)}<div class="meta"><code>${esc(r.event)}</code></div>`;
-    if (!r.plugin) return [when, `<span class="meta">no plugin uses this yet</span>`, "", ""];
+    const when = `${esc(tr(HOOK_WHEN[r.event] || r.event))}<div class="meta"><code>${esc(r.event)}</code></div>`;
+    if (!r.plugin) return [when, `<span class="meta">${esc(tr("no plugin uses this yet"))}</span>`, "", ""];
     const last = r.last
       ? (r.last.ok ? uiBadge("ok", "ok") : uiBadge("failed", "bad"))
         + ` <span class="meta">${Math.round(r.last.duration_ms || 0)} ms · ${esc(String(r.last.ts || "").replace("T", " ").slice(0, 16))}</span>`
         + (r.last.error ? `<div class="meta">${esc(r.last.error)}</div>` : "")
-      : `<span class="meta">not yet</span>`;
+      : `<span class="meta">${esc(tr("not yet"))}</span>`;
     return [when, esc(r.plugin),
-      `<code>${esc(r.tool)}</code><div class="meta">on ${esc(r.server || "?")}${r.kind && r.kind !== "mcp_tool" ? ` · type ${esc(r.kind)} is not run` : ""}</div>`,
+      `<code>${esc(r.tool)}</code><div class="meta">${esc(tr("on {server}", {server: r.server || "?"}))}${r.kind && r.kind !== "mcp_tool" ? ` · ${esc(tr("type {kind} is not run", {kind: r.kind}))}` : ""}</div>`,
       last];
   }));
   if ((k.skipped || []).length)
-    h += `<div class="meta" style="margin-top:var(--space-2)">Loaded without their hooks, because they were written for
-      Claude Code: ${k.skipped.map(n => `<code>${esc(n)}</code>`).join(" ")}.</div>`;
+    h += `<div class="meta" style="margin-top:var(--space-2)">${tr("Loaded without their hooks, because they were written for Claude Code: {list}.", {
+      list: k.skipped.map(n => `<code>${esc(n)}</code>`).join(" "),
+    })}</div>`;
   return h;
 }
 
@@ -254,12 +258,12 @@ function connectionField(key, field, prefix="connection"){
     <select id="${id}" data-field="${esc(field.name)}">${field.options.map(o=>`<option value="${esc(o)}" ${o===field.value?"selected":""}>${esc(o)}</option>`).join("")}</select>
     </label>${help}</div>`;
   const configured = field.secret && field.configured
-    ? ` ${uiBadge("set ····"+esc(field.last4), "ok")}` : "";
+    ? ` ${uiBadge(`${tr("set")} ····${esc(field.last4)}`, "ok")}` : "";
   const clear = field.secret && field.configured
-    ? `<label class="conn-clear"><input type="checkbox" data-clear="${esc(field.name)}"> Clear saved value</label>` : "";
+    ? `<label class="conn-clear"><input type="checkbox" data-clear="${esc(field.name)}"> ${esc(tr("Clear saved value"))}</label>` : "";
   return `<div class="conn-field"><label class="fld" for="${id}"><span>${label}${configured}</span>
     <input id="${id}" data-field="${esc(field.name)}" type="${field.secret?"password":"text"}"
-      value="${field.secret?"":esc(field.value)}" placeholder="${field.secret?(field.configured?"Blank keeps the saved value":"Not configured"):""}">
+      value="${field.secret?"":esc(field.value)}" placeholder="${esc(field.secret?(field.configured?tr("Blank keeps the saved value"):tr("Not configured")):"")}">
     </label>${clear}${help}</div>`;
 }
 async function saveConnection(key, force){
@@ -268,12 +272,12 @@ async function saveConnection(key, force){
   modal.querySelectorAll("[data-field]").forEach(el => values[el.dataset.field] = el.type === "checkbox" ? (el.checked ? "1" : "") : el.value);
   modal.querySelectorAll("[data-clear]").forEach(el => { if (el.checked) clear.push(el.dataset.clear); });
   const msg = document.getElementById(`connection-msg-${key}`);
-  msg.textContent = force ? "saving without a successful test…" : "saving…";
+  msg.textContent = force ? tr("saving without a successful test…") : tr("saving…");
   const r = await postJSON("/api/connections", {key, values, clear, force:!!force});
   if (!r.ok && r.can_force) {
     msg.innerHTML = `${esc(r.error)} ${uiButton("Save anyway", {level: "secondary", cls: "conn-force", onclick: `saveConnection('${esc(key)}',true)`})}`;
   } else if (!r.ok) {
-    msg.textContent = r.error || "failed";
+    msg.textContent = r.error || tr("failed");
   } else {
     closeConnectionModal();
     await refresh();
@@ -281,23 +285,23 @@ async function saveConnection(key, force){
 }
 async function testConnection(key){
   const msg = document.getElementById(`connection-msg-${key}`);
-  if (msg) msg.textContent = "testing…";
+  if (msg) msg.textContent = tr("testing…");
   const r = await postJSON("/api/connections/test", {key});
   if (!r.status) {
-    if (msg) msg.textContent = r.error || "failed";
+    if (msg) msg.textContent = r.error || tr("failed");
     return;
   }
   const display = connectionStatusDisplay(r.status);
   const status = document.getElementById("connection-modal-status");
   if (status) {
     status.className = `connstatus ${display.className}`;
-    status.innerHTML = `<span class="conndot"></span>${esc(display.label)}`;
+    status.innerHTML = `<span class="conndot"></span>${esc(tr(display.label))}`;
   }
   const detail = document.getElementById("connection-modal-status-detail");
   if (detail) detail.textContent = r.status.message || "";
   const checked = document.getElementById("connection-modal-checked");
-  if (checked) checked.textContent = r.status.checked_at ? `Last checked ${r.status.checked_at}` : "";
-  if (msg) msg.textContent = r.status.message || display.label;
+  if (checked) checked.textContent = r.status.checked_at ? tr("Last checked {at}", {at: r.status.checked_at}) : "";
+  if (msg) msg.textContent = r.status.message || tr(display.label);
   await refresh();
 }
 async function saveProvider(provider){
@@ -372,9 +376,9 @@ function connectionCard(card){
   const action = connectionAction(card);
   return `<div class="conncell" id="conn-${esc(card.id)}">${uiCard(`
     ${connectionLogo(card)}
-    <div class="connstatus ${esc(card.state)}"><span class="conndot"></span>${esc(card.label)}</div>
-    ${card.why ? `<div class="connwhy">${esc(card.why)}</div>` : ""}
-    <div class="conndesc">${esc(card.what)}</div>
+    <div class="connstatus ${esc(card.state)}"><span class="conndot"></span>${esc(tr(card.label))}</div>
+    ${card.why ? `<div class="connwhy">${esc(tr(card.why))}</div>` : ""}
+    <div class="conndesc">${esc(tr(card.what))}</div>
     ${action ? `<div class="provactions connactions">${action}</div>` : ""}`,
     {title: esc(card.name), cls: "provcard conncard"})}</div>`;
 }
@@ -396,20 +400,20 @@ function connectionsGrid(page, slack){
   // (hosted.js) and leads the first group.
   const lead = group => group.id === "talk" && slack ? [slack] : [];
   return page.groups.map(group => `<section class="connsection" id="conn-group-${esc(group.id)}">
-    <h2>${esc(group.title)}</h2>
+    <h2>${esc(tr(group.title))}</h2>
     ${group.id === "apps" ? connectorSignIn(page.sign_in) : ""}
     ${grid(lead(group).concat(group.cards))}
-    ${group.more ? `<h3 class="connsub">${esc(group.more.title)}</h3>${grid(group.more.cards)}` : ""}
+    ${group.more ? `<h3 class="connsub">${esc(tr(group.more.title))}</h3>${grid(group.more.cards)}` : ""}
   </section>`).join("") + `<details class="connmore conndev" id="conn-group-developers"${connectionsDevOpen ? " open" : ""}
       ontoggle="connectionsDevOpen = this.open">
-    <summary>${esc(dev.title)}</summary>
+    <summary>${esc(tr(dev.title))}</summary>
     <div class="conndev-body">
       ${grid(dev.cards)}
       ${dev.add_by_address ? connectorAddSection() : ""}
     </div>
   </details>` + (page.hidden ? `<details class="connmore connhidden">
-    <summary>${esc(page.hidden.title)}</summary>
-    <div class="connmore-body meta">${esc(page.hidden.why)}</div>
+    <summary>${esc(tr(page.hidden.title))}</summary>
+    <div class="connmore-body meta">${esc(tr(page.hidden.why))}</div>
   </details>` : "");
 }
 
@@ -421,9 +425,9 @@ function toolsConnected(d, t){
   const items = (slack && slack.state === "connected" ? [slack] : []).concat(t.connected || []);
   const list = items.length
     ? items.map(c => `<a class="toolconn-item" href="#connections/${encodeURIComponent(c.id)}"
-        title="${esc(c.name)} in Connections">${connectionLogo(c)}<span>${esc(c.name)}</span></a>`).join("")
-    : `<span class="meta">Nothing is connected yet.</span>`;
-  return `<div class="toolconn"><span class="toolconn-label">Connected</span>${list}
+        title="${esc(tr("{name} in Connections", {name: c.name}))}">${connectionLogo(c)}<span>${esc(c.name)}</span></a>`).join("")
+    : `<span class="meta">${esc(tr("Nothing is connected yet."))}</span>`;
+  return `<div class="toolconn"><span class="toolconn-label">${esc(tr("Connected"))}</span>${list}
     ${uiButton("Manage connections", {level: "secondary", size: "sm", cls: "toolconn-go", onclick: "location.hash = '#connections'"})}</div>`;
 }
 
@@ -448,11 +452,11 @@ function connectionSetupPrompt(item){
   if (!item.setup_prompt) return "";
   return `<div class="conn-setup-prompt">
       <div class="conn-setup-prompt-head">
-        <div><strong>No ${esc(item.name)} app yet?</strong>
-          <div class="conn-field-help">Copy this prompt into your own coding agent, such as Claude Code or Codex. It walks you through making the app and tells you where each value goes. You paste the tokens here yourself, never into the agent.</div></div>
+        <div><strong>${esc(tr("No {name} app yet?", {name: item.name}))}</strong>
+          <div class="conn-field-help">${esc(tr("Copy this prompt into your own coding agent, such as Claude Code or Codex. It walks you through making the app and tells you where each value goes. You paste the tokens here yourself, never into the agent."))}</div></div>
         ${uiButton("Copy setup prompt", {level: "secondary", size: "sm", onclick: "copyMsg(this)", attrs: `data-text="${esc(item.setup_prompt)}"`})}
       </div>
-      <details><summary>Read the prompt</summary><pre>${esc(item.setup_prompt)}</pre></details>
+      <details><summary>${esc(tr("Read the prompt"))}</summary><pre>${esc(item.setup_prompt)}</pre></details>
     </div>`;
 }
 
@@ -467,20 +471,20 @@ function openConnectionModal(key){
   const fields = item.fields.map(field => connectionField(item.key, field)).join("");
   const setup = (item.install_command || item.setup_url) ? uiNotice("note", `
         ${item.install_command?`<code>${esc(item.install_command)}</code>`:""}
-        ${item.setup_url?`<a href="${esc(item.setup_url)}" target="_blank" rel="noopener noreferrer">Setup guide ↗</a>`:""}`) : "";
+        ${item.setup_url?`<a href="${esc(item.setup_url)}" target="_blank" rel="noopener noreferrer">${esc(tr("Setup guide ↗"))}</a>`:""}`) : "";
   const d = openDialog(`<div data-connection="${esc(item.key)}">
       <header class="connmodal-head">
         <img class="provlogo connlogo" src="/static/logos/connections/${esc(item.key)}.svg" alt="">
         <div class="connmodal-title">
           <h3 id="connection-modal-title">${esc(item.name)}</h3>
-          <div class="connstatus ${display.className}" id="connection-modal-status"><span class="conndot"></span>${esc(display.label)}</div>
+          <div class="connstatus ${display.className}" id="connection-modal-status"><span class="conndot"></span>${esc(tr(display.label))}</div>
         </div>
-        ${uiButton("Close", {level: "tertiary", size: "sm", cls: "connmodal-close", onclick: "closeConnectionModal()", attrs: 'aria-label="Close"'})}
+        ${uiButton("Close", {level: "tertiary", size: "sm", cls: "connmodal-close", onclick: "closeConnectionModal()", attrs: `aria-label="${esc(tr("Close"))}"`})}
       </header>
-      <p class="conndesc connmodal-desc">${esc(item.what)}</p>
+      <p class="conndesc connmodal-desc">${esc(tr(item.what))}</p>
       <div class="connmodal-meta">
         <span id="connection-modal-status-detail">${esc(status.message || "")}</span>
-        <span id="connection-modal-checked">${status.checked_at?`Last checked ${esc(status.checked_at)}`:""}</span>
+        <span id="connection-modal-checked">${status.checked_at?esc(tr("Last checked {at}", {at: status.checked_at})):""}</span>
       </div>
       ${setup}
       ${connectionSetupPrompt(item)}
@@ -516,7 +520,7 @@ const VIEWS = {
   connections(d){
     const page = d.connections_page;
     return page && page.groups.length ? connectionsGrid(page, hostedSlackCard(d))
-      : uiCard(`<span class="empty">Nothing to connect yet.</span>`);
+      : uiCard(`<span class="empty">${esc(tr("Nothing to connect yet."))}</span>`);
   },
   // Gateway: ONE unified conversation across every channel (dashboard, telegram,
   // voice, cli) — the same loop + memory answer all of them. Each message is
@@ -526,17 +530,15 @@ const VIEWS = {
   // dock (the active thread). No longer a flat stream that duplicates the dock.
   gateway(d){
     const sessions = d.sessions || [];
-    let h = `<div class="meta" style="margin-bottom:var(--space-3)">Every conversation across every channel —
-      web, phone (Telegram), voice, terminal — answered by the same brain. Click one to open it in the
-      chat dock &rarr;. This is the inbox; the dock is the open thread.</div>`;
+    let h = `<div class="meta" style="margin-bottom:var(--space-3)">${esc(tr("Every conversation across every channel — web, phone (Telegram), voice, terminal — answered by the same brain. Click one to open it in the chat dock →. This is the inbox; the dock is the open thread."))}</div>`;
     if (!sessions.length)
-      return h + uiCard(`<span class="empty">no conversations yet — say something in the chat dock &rarr;</span>`);
+      return h + uiCard(`<span class="empty">${esc(tr("no conversations yet — say something in the chat dock →"))}</span>`);
     h += sessions.map(s => uiRow(gwTags(s),
       `${esc(s.title||s.id)} <span class="meta" style="font-weight:400;white-space:nowrap">· ${sessionMeta(s)}</span>`,
       esc(s.last||""),
       {onclick: `openConversation('${esc(s.id)}')`, cls: s.id === SESSION ? "on" : ""})).join("");
     return h + rawRows(d, "chat_log",
-      "Every message of every conversation above, one row each, as SQLite stores them in <code>state.db</code>.");
+      tr("Every message of every conversation above, one row each, as SQLite stores them in {db}.", {db: "<code>state.db</code>"}));
   },
   overview(d){
     const s = d.stats;
@@ -547,15 +549,15 @@ const VIEWS = {
         {label:"turns", value:s.turns}, {label:"tool calls", value:s.tool_calls},
         {label:"facts", value:d.facts.length}, {label:"events", value:d.calendar.length},
       ])}
-    <h2>Retrieval gate — the hero decision</h2>${gateSplit(s)}
-    <h2 style="margin-top:var(--space-6)">Architecture — click any box <span class="arch-status"></span></h2>
+    <h2>${esc(tr("Retrieval gate — the hero decision"))}</h2>${gateSplit(s)}
+    <h2 style="margin-top:var(--space-6)">${esc(tr("Architecture — click any box"))} <span class="arch-status"></span></h2>
     ${archSVG(d)}
-    <h2>Graph workflows — when a turn needs shape</h2>
+    <h2>${esc(tr("Graph workflows — when a turn needs shape"))}</h2>
     ${graphPanel(d)}
-    <h2>Latest turn</h2>${d.turns.length?turnCard(d.turns[0]):uiCard('<span class="empty">no turns yet — talk to Waku first</span>')}`;
+    <h2>${esc(tr("Latest turn"))}</h2>${d.turns.length?turnCard(d.turns[0]):uiCard(`<span class="empty">${esc(tr("no turns yet — talk to Waku first"))}</span>`)}`;
   },
   loop(d){
-    return d.turns.length ? d.turns.map(turnCard).join("") : uiCard(`<span class="empty">no turns yet</span>`);
+    return d.turns.length ? d.turns.map(turnCard).join("") : uiCard(`<span class="empty">${esc(tr("no turns yet"))}</span>`);
   },
   // Graph workflows: the loop's sibling. The chart is rendered from the
   // engine's own describe() (served in d.graph.workflows) so it can never
@@ -563,52 +565,47 @@ const VIEWS = {
   // the harness routes every message itself; this tab just tells the story.
   graph(d){
     const g = d.graph || {enabled:false, workflows:[], stats:{quick:0, full:0}};
-    let h = `<div class="meta" style="margin-bottom:var(--space-3)">The loop is one agent turn: the model picks tools until
-      it stops. Some work has <b>shape</b> — steps that can run at the same time, and explicit "if this, go
-      there" routing. A <b>graph workflow</b> makes that shape first-class: nodes (each does one job) connected
-      by edges (what happens next). The loop did not change one line — the <code>full_agent</code> node below
-      IS the same loop, running as one step. The harness routes every message itself — and workflows you
-      can also call BY NAME from the chat box: type <code>/graphs</code> to see them.</div>`;
+    let h = `<div class="meta" style="margin-bottom:var(--space-3)">${tr("The loop is one agent turn: the model picks tools until it stops. Some work has shape — steps that can run at the same time, and explicit \"if this, go there\" routing. A graph workflow makes that shape first-class: nodes (each does one job) connected by edges (what happens next). The loop did not change one line — the {node} node below IS the same loop, running as one step. The harness routes every message itself — and workflows you can also call BY NAME from the chat box: type {cmd} to see them.", {
+      node: "<code>full_agent</code>",
+      cmd: "<code>/graphs</code>",
+    })}</div>`;
     if (!g.enabled)
-      h += uiCard(`<b>Off</b> — every turn currently runs the classic loop.
-        <div class="meta" style="margin-top:calc(var(--spacing) * 1.5)">Switch on <b>graph workflows</b> in
-        ${uiLink("Behaviour", "#settings")}, or set
-        <code>WAKU_GRAPH_WORKFLOWS=1</code> in <code>.env</code>. Any failure anywhere fails open to the
-        plain loop — this can never lose a reply, only save time and tokens.</div>`);
+      h += uiCard(`<b>${esc(tr("Off"))}</b> — ${esc(tr("every turn currently runs the classic loop."))}
+        <div class="meta" style="margin-top:calc(var(--spacing) * 1.5)">${tr("Switch on {gw} in {behaviour}, or set {env} in {envfile}. Any failure anywhere fails open to the plain loop — this can never lose a reply, only save time and tokens.", {
+          gw: `<b>${esc(tr("graph workflows"))}</b>`,
+          behaviour: uiLink("Behaviour", "#settings"),
+          env: "<code>WAKU_GRAPH_WORKFLOWS=1</code>",
+          envfile: "<code>.env</code>",
+        })}</div>`);
     // The two workflows are two different JOBS with different triggers, which is
     // the thing the page has to make obvious — otherwise two stacked charts read
     // like two options you pick between.
     const NOTE = {
-      triage: `<b>Runs itself, on every message.</b> Gated by the graph-workflows flag.
-        Solid arrows = always, dashed = the router's choice. <code>full_agent</code> is the
-        ordinary loop running as one node — a graph does not replace the loop, it arranges calls to it.`,
-      gather: `<b>Runs when you start it</b> — <code>make gather</code> or the button below — and
-        ignores the flag entirely. The four scans have no dependencies on each other, so the engine
-        runs them in ONE WAVE: together, not in turn. It proposes and never acts; the digest lands
-        in the outbox for you to read.`,
+      triage: tr("Runs itself, on every message. Gated by the graph-workflows flag. Solid arrows = always, dashed = the router's choice. {node} is the ordinary loop running as one node — a graph does not replace the loop, it arranges calls to it.", {node: "<code>full_agent</code>"}),
+      gather: tr("Runs when you start it — {cmd} or the button below — and ignores the flag entirely. The four scans have no dependencies on each other, so the engine runs them in ONE WAVE: together, not in turn. It proposes and never acts; the digest lands in the outbox for you to read.", {cmd: "<code>make gather</code>"}),
     };
     (g.workflows || []).forEach(w => {
       if (!w) return;
-      h += `<h2>${esc(w.name)} — live topology <span class="arch-status"></span></h2>`;
+      h += `<h2>${esc(tr("{name} — live topology", {name: w.name}))} <span class="arch-status"></span></h2>`;
       const tot = g.stats.quick + g.stats.full;
       const extra = w.name === "triage" && tot
-        ? ` · ${g.stats.quick} quick / ${g.stats.full} full so far` : "";
+        ? ` · ${esc(tr("{quick} quick / {full} full so far", {quick: g.stats.quick, full: g.stats.full}))}` : "";
       h += uiCard(`${graphSVG(w)}
         <div class="meta" style="margin-top:var(--space-2)">${NOTE[w.name] || ""}${extra} ·
-        drawn from the engine's own <code>describe()</code>, so this picture cannot drift from the code</div>`);
+        ${tr("drawn from the engine's own {fn}, so this picture cannot drift from the code", {fn: "<code>describe()</code>"})}</div>`);
       if (w.name === "gather") h += graphRunPanel();
     });
     const gturns = (d.turns||[]).filter(t => t.graph && t.graph.route);
-    h += `<h2>Graph turns</h2>`;
+    h += `<h2>${esc(tr("Graph turns"))}</h2>`;
     h += gturns.length
       ? gturns.slice(0,20).map(t => uiCard(`
           <div class="u">${esc(t.user_message)}</div>
-          <div class="meta" style="margin-top:var(--spacing)">${uiBadge(`graph · ${esc(t.graph.route)}`, t.graph.route==="quick" ? "neutral" : "value")}
+          <div class="meta" style="margin-top:var(--spacing)">${uiBadge(`${tr("graph")} · ${esc(tr(t.graph.route))}`, t.graph.route==="quick" ? "neutral" : "value")}
             <span class="meta" style="margin:0">${esc(t.graph.reason||"")}</span></div>
           <div class="r">${renderMarkdown(t.reply||"")}</div>`)).join("")
-      : uiCard(`<span class="empty">no graph turns yet — ${g.enabled
-          ? 'say "thanks!" in the chat and watch it take the quick door'
-          : "switch the flag on first"}</span>`);
+      : uiCard(`<span class="empty">${esc(g.enabled
+          ? tr('no graph turns yet — say "thanks!" in the chat and watch it take the quick door')
+          : tr("no graph turns yet — switch the flag on first"))}</span>`);
     return h;
   },
   memory(d, sub){
@@ -626,27 +623,25 @@ const VIEWS = {
   },
   settings(d){
     const st = d.settings || {providers:[]};
-    return `<h2>Experimental tools</h2>${uiCard(`
-      <div class="meta" style="margin-bottom:var(--space-2)">Opt in to local coding delegation for chat.</div>
-      <label class="fld">Sub-agent delegation<select id="set-experimental" onfocus="markEditing()">
-        <option value="" ${!st.experimental?"selected":""}>off</option>
-        <option value="1" ${st.experimental?"selected":""}>on</option>
+    return `<h2>${esc(tr("Experimental tools"))}</h2>${uiCard(`
+      <div class="meta" style="margin-bottom:var(--space-2)">${esc(tr("Opt in to local coding delegation for chat."))}</div>
+      <label class="fld">${esc(tr("Sub-agent delegation"))}<select id="set-experimental" onfocus="markEditing()">
+        <option value="" ${!st.experimental?"selected":""}>${esc(tr("off"))}</option>
+        <option value="1" ${st.experimental?"selected":""}>${esc(tr("on"))}</option>
       </select></label>
       ${uiButton("Save", {level: "primary", onclick: "saveSettings()"})}<span class="meta" id="set-msg"></span>`)}
-    <h2>Graph workflows</h2>${uiCard(`
-      <div class="meta" style="margin-bottom:var(--space-2)">Off by default. When on, <b>every</b> message is triaged
-        through a graph first: a small model classifies it while today's calendar loads in parallel — trivial
-        messages get a fast small-model reply, real tasks run the exact same loop as a node. This flag governs
-        the AUTOMATIC door only — workflows you call by name (<code>/gather</code>) run either way. Any
-        failure fails open to the plain loop. Watch it live on the
-        ${uiLink("Graph", "#graph")} tab.</div>
-      <label class="fld">Triage-first turns
+    <h2>${esc(tr("Graph workflows"))}</h2>${uiCard(`
+      <div class="meta" style="margin-bottom:var(--space-2)">${tr("Off by default. When on, every message is triaged through a graph first: a small model classifies it while today's calendar loads in parallel — trivial messages get a fast small-model reply, real tasks run the exact same loop as a node. This flag governs the AUTOMATIC door only — workflows you call by name ({cmd}) run either way. Any failure fails open to the plain loop. Watch it live on the {tab} tab.", {
+        cmd: "<code>/gather</code>",
+        tab: uiLink("Graph", "#graph"),
+      })}</div>
+      <label class="fld">${esc(tr("Triage-first turns"))}
         <select id="set-graph-workflows" onfocus="markEditing()">
-          <option value="" ${!st.graph_workflows?"selected":""}>off — every turn runs the classic loop (default)</option>
-          <option value="1" ${st.graph_workflows?"selected":""}>on — triage graph routes each message</option>
+          <option value="" ${!st.graph_workflows?"selected":""}>${esc(tr("off — every turn runs the classic loop (default)"))}</option>
+          <option value="1" ${st.graph_workflows?"selected":""}>${esc(tr("on — triage graph routes each message"))}</option>
         </select></label>
-      <div style="margin-top:var(--space-3)">${uiButton("Save &amp; switch", {level: "primary", onclick: "saveSettings()"})}
-        <span class="meta" style="margin-left:var(--space-2)">rebuilds the agent in-process — no restart</span></div>
+      <div style="margin-top:var(--space-3)">${uiButton(esc(tr("Save & switch")), {level: "primary", onclick: "saveSettings()"})}
+        <span class="meta" style="margin-left:var(--space-2)">${esc(tr("rebuilds the agent in-process — no restart"))}</span></div>
     `)}`;
   },
   tools(d, sub){
@@ -660,15 +655,15 @@ const VIEWS = {
     // Available: what the agent can do right now, grouped by where each
     // ability comes from (spec 030). The page changes nothing: a connection
     // is managed on its card in Connections, one click from its group here.
-    h += `<div class="meta" style="margin-bottom:var(--space-3)">What Waku can do right now. Each tool says where
-      it comes from: Waku itself, or a connection. This page changes nothing: a connection is added and
-      removed in ${uiLink("Connections", "#connections")}.</div>`;
+    h += `<div class="meta" style="margin-bottom:var(--space-3)">${tr("What Waku can do right now. Each tool says where it comes from: Waku itself, or a connection. This page changes nothing: a connection is added and removed in {link}.", {
+      link: uiLink("Connections", "#connections"),
+    })}</div>`;
     const toolCard = (c, label) => uiCard(`
         <div class="tn"><code>${esc(c.name)}</code> ${uiBadge(esc(label), c.from ? "ok" : "neutral")}</div>
         <div class="td">${esc(c.description)}</div>`, {cls: "toolcard", size: "sm"});
     const builtIn = t.catalog.filter(c => !c.from);
     if (builtIn.length)
-      h += `<h2>Built in</h2>` + builtIn.map(c => toolCard(c, "built in")).join("");
+      h += `<h2>${esc(tr("Built in"))}</h2>` + builtIn.map(c => toolCard(c, "built in")).join("");
     // One group for each connection, in the order its first tool appears.
     const groups = [];
     t.catalog.filter(c => c.from).forEach(c => {
@@ -682,16 +677,16 @@ const VIEWS = {
     });
     // Roadmap: whiteboard boxes not wired in yet — set expectations, don't over-promise.
     if ((t.planned||[]).length){
-      h += `<h2>Coming soon <span class="meta" style="font-weight:400">· on the architecture chart, not wired in yet (opt in with <code>WAKU_EXPERIMENTAL=1</code>)</span></h2>`;
+      h += `<h2>${esc(tr("Coming soon"))} <span class="meta" style="font-weight:400">· ${tr("on the architecture chart, not wired in yet (opt in with {env})", {env: "<code>WAKU_EXPERIMENTAL=1</code>"})}</span></h2>`;
       h += t.planned.map(p => uiCard(`
-        <div class="tn"><code>${esc(p.name)}</code> ${uiBadge(`soon · ${esc(p.box)}`)}</div>
+        <div class="tn"><code>${esc(p.name)}</code> ${uiBadge(`${tr("soon")} · ${esc(p.box)}`)}</div>
         <div class="td">${esc(p.description)}</div>`, {cls: "toolcard toolcard-soon", size: "sm"})).join("");
     }
     // The last line of the page: the starter connections nobody connected,
     // so a person who looks for a missing ability finds the way.
     const missing = t.not_connected || [];
     if (missing.length)
-      h += `<div class="meta toolmissing">Not connected: ${missing.map(m => esc(m.name)).join(", ")}.
+      h += `<div class="meta toolmissing">${esc(tr("Not connected: {list}.", {list: missing.map(m => m.name).join(", ")}))}
         ${uiLink("Connect", "#connections/" + encodeURIComponent(missing[0].id))}</div>`;
     return h;
   },
@@ -703,18 +698,19 @@ const VIEWS = {
     const kb = (db.size/1024).toFixed(1);
     let h = uiCard(`
       <div class="u" style="font-family:var(--face-mono);font-size:var(--text-xs);word-break:break-all">${esc(db.path)}</div>
-      <div class="meta">${kb} KB on disk · SQLite + FTS5 · open it yourself: <code>sqlite3 .waku/state.db</code></div>
-      <div class="meta" style="margin-top:var(--space-2)">${reveal("state.db","reveal state.db in Finder")} &nbsp;·&nbsp; ${reveal("","open the .waku folder")}</div>`);
+      <div class="meta">${tr("{kb} KB on disk · SQLite + FTS5 · open it yourself: {cmd}", {kb, cmd: "<code>sqlite3 .waku/state.db</code>"})}</div>
+      <div class="meta" style="margin-top:var(--space-2)">${reveal("state.db", tr("reveal state.db in Finder"))} &nbsp;·&nbsp; ${reveal("", tr("open the .waku folder"))}</div>`);
     h += dbQueryView();
-    h += `<h2>Tables</h2>` + uiTable(["table", "rows", "what it holds", "shown on"], (db.tables || []).map(t => {
+    h += `<h2>${esc(tr("Tables"))}</h2>` + uiTable(["table", "rows", "what it holds", "shown on"], (db.tables || []).map(t => {
       const home = DB_HOME[t.name];
       return [`<code>${esc(t.name)}</code>`, `<span class="meta">${t.count}</span>`,
-        `<span class="meta">${DB_DESC[t.name] || ""}</span>`, home ? uiLink(home[0], home[1]) : ""];
+        `<span class="meta">${esc(DB_DESC[t.name] ? tr(DB_DESC[t.name]) : "")}</span>`, home ? uiLink(home[0], home[1]) : ""];
     }));
-    h += `<h2>FTS5 — the keyword index</h2>` + uiCard(`The <code>*_fts</code> virtual tables (and their
-      <code>*_fts_data</code>/<code>*_fts_idx</code> shadows) make memory searchable by keyword — no embeddings,
-      no vector DB. This is the "keyword top-k" the retrieval gate queries.
-      <div class="meta" style="margin-top:var(--space-2)">all ${db.all_tables.length} tables: ${db.all_tables.map(t=>`<code>${esc(t)}</code>`).join(" ")}</div>`);
+    h += `<h2>${esc(tr("FTS5 — the keyword index"))}</h2>` + uiCard(`${tr("The {fts} virtual tables (and their {shadows} shadows) make memory searchable by keyword — no embeddings, no vector DB. This is the \"keyword top-k\" the retrieval gate queries.", {
+      fts: "<code>*_fts</code>",
+      shadows: "<code>*_fts_data</code>/<code>*_fts_idx</code>",
+    })}
+      <div class="meta" style="margin-top:var(--space-2)">${tr("all {n} tables: {list}", {n: db.all_tables.length, list: db.all_tables.map(t=>`<code>${esc(t)}</code>`).join(" ")})}</div>`);
     return h;
   },
 };

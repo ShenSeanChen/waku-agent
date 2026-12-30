@@ -88,16 +88,15 @@ VIEWS.setup = function(d){
   const offered = setupShowAll ? first.concat(rest) : first;
   const more = rest.length
     ? `<p class="setup-note"><button class="btn btn-tertiary" data-slot="button"
-         onclick="toggleSetupAll()">${setupShowAll ? "show fewer"
-         : `show all ${providers.length} providers`}</button></p>`
+         onclick="toggleSetupAll()">${esc(setupShowAll ? tr("show fewer")
+         : tr("show all {n} providers", {n: providers.length}))}</button></p>`
     : "";
   const orphaned = setupIsOrphaned(d);
   const named = (d.settings || {}).provider || "";
   const lede = orphaned
-    ? `Your current provider, <code>${esc(named)}</code>, cannot answer a turn:
-       it is not in this build, or it has no key. You already have a working
-       provider. Pick the one to use.`
-    : "Waku needs a model to think with. Pick a provider and paste an API key.";
+    ? tr("Your current provider, {provider}, cannot answer a turn: it is not in this build, or it has no key. You already have a working provider. Pick the one to use.",
+         {provider: `<code>${esc(named)}</code>`})
+    : esc(tr("Waku needs a model to think with. Pick a provider and paste an API key."));
   // WHERE WAKU LOOKED. On 2026-10-04 Sean opened the dashboard from a git
   // worktree with no .env, while his keys sat in the main checkout's .env, and
   // this page told him to paste a key without naming a single place it had
@@ -105,14 +104,14 @@ VIEWS.setup = function(d){
   // win, with paths and yes-or-no only; it never carries a key's value.
   const kl = d.key_locations || null;
   const looked = (!orphaned && kl) ? `<div class="setup-looked">
-    <p class="setup-note">${esc(kl.intro)}</p>
+    <p class="setup-note">${esc(tr(kl.intro))}</p>
     <ul class="setup-places">${(kl.places || []).map(p =>
-      `<li>${p.path ? `<code>${esc(p.where)}</code>` : esc(p.where)}: ${esc(p.state)}</li>`
+      `<li>${p.path ? `<code>${esc(p.where)}</code>` : esc(tr(p.where))}: ${esc(tr(p.state))}</li>`
     ).join("")}</ul>
     ${(kl.unread || []).map(u => `<p class="setup-note">${esc(u)}</p>`).join("")}
-    ${kl.restart ? `<p class="setup-note">${esc(kl.restart)}</p>` : ""}</div>` : "";
+    ${kl.restart ? `<p class="setup-note">${esc(tr(kl.restart))}</p>` : ""}</div>` : "";
   const saveNote = kl ? esc(kl.save_note)
-    : "A key you paste here is written to a <code>.env</code> file on this machine.";
+    : tr("A key you paste here is written to a {env} file on this machine.", {env: "<code>.env</code>"});
   // No card title: the page header's h1 is already "Set up Waku", and a card
   // that repeats its own page's heading is the shape of a screen assembled
   // from parts rather than designed.
@@ -120,12 +119,11 @@ VIEWS.setup = function(d){
     <p class="setup-lede">${lede}</p>
     ${looked}
     <div class="setup-choices">${offered.map(setupChoice).join("")}</div>
-    <p class="setup-note">${saveNote} Waku reads the key only when it calls
-      that provider, and nothing here sends it anywhere else.</p>
+    <p class="setup-note">${saveNote} ${esc(tr("Waku reads the key only when it calls that provider, and nothing here sends it anywhere else."))}</p>
     ${more}
-    <p class="setup-note">Optional, once Waku has a model: type
-      <code>/connect waku-memory</code> in the chat for one memory shared with
-      your other agents, and <code>/connect treg</code> for live data when it
-      researches. Each signs you in once in your browser.</p>
+    <p class="setup-note">${tr("Optional, once Waku has a model: type {memCmd} in the chat for one memory shared with your other agents, and {tregCmd} for live data when it researches. Each signs you in once in your browser.", {
+      memCmd: "<code>/connect waku-memory</code>",
+      tregCmd: "<code>/connect treg</code>",
+    })}</p>
   `);
 };

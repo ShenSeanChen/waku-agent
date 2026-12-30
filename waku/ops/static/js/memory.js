@@ -18,7 +18,7 @@ async function saveFact(id){
   editing = false; refresh();
 }
 async function delMem(action, id){
-  if(!confirm("Delete this from memory?")) return;
+  if(!confirm(tr("Delete this from memory?"))) return;
   await postJSON("/api/memory", {action, id});
   refresh();
 }
@@ -27,12 +27,12 @@ function dirty(btnId){ editing = true; const b = document.getElementById(btnId);
 async function saveSoul(){
   const v = document.getElementById("soul").value;
   const r = await postJSON("/api/memory", {action:"save_soul", content:v});
-  document.getElementById("soul-msg").textContent = r.error ? ("Error: "+r.error) : "Saved — live next turn.";
+  document.getElementById("soul-msg").textContent = r.error ? tr("Error: {err}", {err: r.error}) : tr("Saved — live next turn.");
   if (!r.error){ const b=document.getElementById("soul-save"); if(b) b.disabled=true; editing=false; }
 }
 async function saveSkill(i){
   const ta = document.getElementById("sk-"+i);
   const r = await postJSON("/api/memory", {action:"save_skill", path:ta.dataset.path, content:ta.value});
-  document.getElementById("skmsg-"+i).textContent = r.error ? ("Error: "+r.error) : "Saved — live next turn.";
+  document.getElementById("skmsg-"+i).textContent = r.error ? tr("Error: {err}", {err: r.error}) : tr("Saved — live next turn.");
   if (!r.error){ const b=document.getElementById("sksave-"+i); if(b) b.disabled=true; editing=false; }
 }

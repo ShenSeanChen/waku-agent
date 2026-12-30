@@ -134,7 +134,7 @@ def test_choosing_a_more_menu_item_closes_it_then_runs_the_old_button_function()
 
 def test_the_page_loads_the_chat_scripts_and_no_view():
     scripts = re.findall(r'<script src="/static/js/([a-z]+\.js)"></script>', EMBED)
-    assert scripts == ["util.js", "theme.js", "ui.js", "blocks.js", "render.js", "dock.js", "embed.js"]
+    assert scripts == ["util.js", "lang.js", "theme.js", "ui.js", "blocks.js", "render.js", "dock.js", "embed.js"]
     assert not re.search(r"<script>", EMBED), "no inline script: the page runs only its files"
     for ref in re.findall(r'(?:src|href)="(/static/[^"]+)"', EMBED):
         assert (STATIC / ref[len("/static/"):]).is_file(), ref

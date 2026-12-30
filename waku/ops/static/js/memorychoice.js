@@ -13,8 +13,8 @@ let memoryNote = "";
 
 function memoryChoiceCard(d){
   const m = d.memory_choice;
-  if (m && m.pending) return uiCard(`<b>Keep your memory on waku.one?</b>
-    <div class="meta" style="margin:calc(var(--spacing) * 1.5) 0">${esc(m.what)}</div>
+  if (m && m.pending) return uiCard(`<b>${esc(tr("Keep your memory on waku.one?"))}</b>
+    <div class="meta" style="margin:calc(var(--spacing) * 1.5) 0">${esc(tr(m.what))}</div>
     <div>${uiButton("Sign in to Waku Memory", {level: "primary", size: "sm", onclick: "chooseMemory('plugin')"})}
       ${uiButton("Keep local only", {level: "tertiary", size: "sm", onclick: "chooseMemory('off')"})}
       <span id="memory-choice-msg" class="meta"></span></div>`);
@@ -23,8 +23,8 @@ function memoryChoiceCard(d){
 
 async function chooseMemory(mode){
   const msg = document.getElementById("memory-choice-msg");
-  if (msg) msg.textContent = mode === "off" ? "Saving..." : "Installing the Waku plugin. Check your browser to sign in...";
+  if (msg) msg.textContent = mode === "off" ? tr("Saving...") : tr("Installing the Waku plugin. Check your browser to sign in...");
   const r = await postJSON("/api/settings", {memory_mode: mode});
-  memoryNote = r.error ? ("Error: " + r.error) : (r.memory_message || "Saved.");
+  memoryNote = r.error ? tr("Error: {err}", {err: r.error}) : (r.memory_message ? tr(r.memory_message) : tr("Saved."));
   render();
 }

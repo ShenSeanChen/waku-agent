@@ -132,11 +132,9 @@ function askedCard(suite){
     });
   });
   return uiCard(
-    `<p class="muted">Every question here is different. The three written for one
-      case go in <b>one call</b> and come back together; each is scored on its own.
-      Five Nouls, five Choices, five Scores.</p>`
+    `<p class="muted">${esc(tr("Every question here is different. The three written for one case go in one call and come back together; each is scored on its own. Five Nouls, five Choices, five Scores."))}</p>`
     + uiTable(["case", "type", "id", "what the judge is asked", "answer it can give"], rows),
-    {title: `The ${suite.n} questions`,
+    {title: tr("The {n} questions", {n: suite.n}),
      action: uiButton(jaAskedOpen ? "hide" : "show",
                       {level: "tertiary", size: "sm", onclick: "toggleAsked()"}),
      cls: jaAskedOpen ? "" : "ja-folded"});
@@ -183,7 +181,7 @@ function judgmentHistory(){
     return uiRow(uiBadge(r.suite), esc(line),
                  `${esc(s ? s.title : r.suite)} · ${esc(when)}`,
                  {onclick: `openJudgmentRun(${i})`});
-  }).join(""), {title: `Earlier races (${runs.length})`,
+  }).join(""), {title: tr("Earlier races ({n})", {n: runs.length}),
     cls: `ja-history${jaHistoryOpen ? "" : " ja-folded"}`,
     action: uiButton(jaHistoryOpen ? "hide" : "show",
                      {level: "tertiary", size: "sm", onclick: "toggleJudgmentHistory()"})});
@@ -203,11 +201,11 @@ function openJudgmentRun(i){
 
 // --- the view ---------------------------------------------------------------
 VIEWS.judgment = function(){
-  if (jaFixture === undefined){ loadJudgmentArena(); return uiCard('<span class="empty">loading…</span>'); }
-  if (jaFixture === null) return uiNotice("failed", "The judgment arena did not load. Restart the dashboard after a backend change.");
+  if (jaFixture === undefined){ loadJudgmentArena(); return uiCard(`<span class="empty">${esc(tr("loading…"))}</span>`); }
+  if (jaFixture === null) return uiNotice("failed", esc(tr("The judgment arena did not load. Restart the dashboard after a backend change.")));
 
   const suite = suiteOf(jaSuite);
-  if (!suite) return uiNotice("warn", "No suites available.");
+  if (!suite) return uiNotice("warn", esc(tr("No suites available.")));
 
   const picks = jaFixture.contestants.map(c => {
     const on = jaPicked.has(c.spec);
@@ -249,7 +247,7 @@ VIEWS.judgment = function(){
     ${uiCard(`<p class="muted">${esc(suite.blurb)}</p>
       <div class="cmp-picks">${picks}</div>
       <div class="ja-controls">${run} <span class="muted">${esc(jaRun.log)}</span></div>`,
-      {title: `${suite.title} — same questions, same cases, different judge`})}
+      {title: tr("{title} — same questions, same cases, different judge", {title: suite.title})})}
     ${askedCard(suite)}
     ${jaRun.error ? uiNotice("failed", esc(jaRun.error)) : ""}
     ${jaRun.board ? scoreboardTable(jaRun.board) : ""}

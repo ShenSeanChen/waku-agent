@@ -47,7 +47,7 @@ function obsToggle(key){
   render();
 }
 
-const obsCap = key => `<div class="obs-cap">${esc(OBS_CAPTION[key])}</div>`;
+const obsCap = key => `<div class="obs-cap">${esc(tr(OBS_CAPTION[key]))}</div>`;
 const obsUsd = n => n == null ? "—" : Number(n) === 0 ? "$0" : money(Number(n));
 const obsWhen = ts => esc((ts||"").replace("T"," ").slice(0,19));
 const obsNum = n => n == null ? "—" : Number(n).toLocaleString();
@@ -61,7 +61,7 @@ function obsBar(segments, max){
     `<i class="obs-seg obs-c${c}" style="width:${(v / total * 100).toFixed(2)}%" title="${esc(label || "")}"></i>`).join("")}</span>`;
 }
 const SOURCE_LABEL = {treg: "treg", waku_memory: "Waku Memory", local: "local"};
-const obsSource = s => esc(SOURCE_LABEL[s] || s || "local");
+const obsSource = s => esc(tr(SOURCE_LABEL[s] || s || "local"));
 
 // ---------- Turns: one row per turn; open it for the waterfall (spec 016)
 // The waterfall is one grid with one shared time axis. Its head says what
@@ -182,11 +182,11 @@ function obsWaterfall(t, key, total){
       else rows.push({loop: s.loop, items: [[s, i]]});
     } else rows.push({step: s, i});
   });
-  const axis = obsGridRow("wf-axis", "", ["kind", "name",
-    `<span class="wf-axis-ends"><span>0s</span><span>${total ? secs(total) : ""}</span></span>`, "", "time", "$", ""]);
+  const axis = obsGridRow("wf-axis", "", [tr("kind"), tr("name"),
+    `<span class="wf-axis-ends"><span>0s</span><span>${total ? secs(total) : ""}</span></span>`, "", tr("time"), "$", ""]);
   const receipt = [...t.steps].reverse().find(s => s.kind === "receipt");
-  const foot = obsGridRow("wf-total", "", ["", `total${receipt && receipt.credits != null ? ` · ${obsNum(receipt.credits)} credits` : ""}`,
-    "", "", secs(t.latency_ms), obsUsd(t.usd) + (t.has_receipt && receipt && receipt.estimate === false ? "" : " est"), ""]);
+  const foot = obsGridRow("wf-total", "", ["", `${tr("total")}${receipt && receipt.credits != null ? ` · ${tr("{n} credits", {n: obsNum(receipt.credits)})}` : ""}`,
+    "", "", secs(t.latency_ms), obsUsd(t.usd) + (t.has_receipt && receipt && receipt.estimate === false ? "" : " " + tr("est")), ""]);
   const body = rows.map(r => r.items ? obsLoopRow(t, key, r.loop, r.items, total) : obsStepRow(t, key, r.step, r.i, total, false)).join("");
   return `<div class="wf" role="table">${axis}${body}${foot}</div>`;
 }
@@ -242,7 +242,7 @@ function obsTurns(d){
     h += d.trace_errors.map(e => uiNotice("failed", `${uiBadge("trace encoding error", "bad")}
       <code>${esc(e.file)}</code>: ${esc(e.error)}`)).join("");
   }
-  if (!turns.length) return h + uiCard(`<span class="empty">no turns traced yet. Send Waku a message and it appears here.</span>`);
+  if (!turns.length) return h + uiCard(`<span class="empty">${esc(tr("no turns traced yet. Send Waku a message and it appears here."))}</span>`);
   h += turns.map((t, i) => {
     const key = obsTurnKey(t, i);
     const open = OBS.open.has(key);
@@ -310,8 +310,8 @@ function obsJudgeButton(t){
   const usd = "$" + Number(Number(offer.usd).toPrecision(1));
   // the model id without its date suffix: claude-haiku-4-5-20251001 reads claude-haiku-4-5
   const model = String(offer.model).replace(/-\d{8}$/, "");
-  return uiButton(busy ? "judging…" : `Judge this turn · about ${usd} with ${esc(model)}`,
-    {level: "secondary", size: "sm", cls: "obs-judge", title: `One call to ${offer.model}; it is charged like any model call`,
+  return uiButton(busy ? tr("judging…") : tr("Judge this turn · about {usd} with {model}", {usd, model: esc(model)}),
+    {level: "secondary", size: "sm", cls: "obs-judge", title: tr("One call to {model}; it is charged like any model call", {model: offer.model}),
      onclick: busy ? "" : `obsJudge('${esc(t.turn_id).replace(/'/g, "")}')`});
 }
 async function obsJudge(turnId){
@@ -320,7 +320,7 @@ async function obsJudge(turnId){
   try {
     const out = await postJSON("/api/turn-evals/judge", {turn_id: turnId});
     if (out.error) OBS.judged[turnId] = out.error;
-  } catch(e){ OBS.judged[turnId] = "The judge could not be reached."; }
+  } catch(e){ OBS.judged[turnId] = tr("The judge could not be reached."); }
   OBS.judging.delete(turnId); OBS.at = 0;
   await loadObservability(false);
   render();
@@ -338,9 +338,9 @@ function obsOpenTurn(key){
 function obsYourTurns(e){
   const all = e.your_turns || {};
   const yt = all[OBS.window] || all["7d"];
-  const win = (OBS_WINDOWS.find(([k]) => k === OBS.window) || [, "7 days"])[1].toLowerCase();
-  let h = `<h2>Your turns</h2><div class="obs-cap">${esc(OBS_CAPTION.yours)}</div>` + obsWindowBar();
-  if (!yt || !yt.turns) return h + uiCard(`<span class="empty">no turns traced in this window. Send Waku a message and its checks appear here.</span>`);
+  const win = tr((OBS_WINDOWS.find(([k]) => k === OBS.window) || [, "7 days"])[1]).toLowerCase();
+  let h = `<h2>${esc(tr("Your turns"))}</h2><div class="obs-cap">${esc(tr(OBS_CAPTION.yours))}</div>` + obsWindowBar();
+  if (!yt || !yt.turns) return h + uiCard(`<span class="empty">${esc(tr("no turns traced in this window. Send Waku a message and its checks appear here."))}</span>`);
   const rate = r => r.pass_rate == null ? "—" : `${Math.floor(r.pass_rate * 1000) / 10}%`;
   const rows = yt.checks.map(r => {
     const scored = r.passed + r.failed;
@@ -375,42 +375,42 @@ function obsToolTable(rows, {results = false, source = false, byUsd = false, pro
 function obsTools(d){
   const t = d.tools || {treg:{tools:[],endpoints:[]}, waku_memory:{tools:[],recent_queries:[]}, other:{tools:[]}};
   let h = obsCap("tools");
-  h += `<h2>treg <span class="meta obs-h-sub">${t.treg.calls} call(s) · ${obsUsd(t.treg.usd)}</span></h2>`;
+  h += `<h2>treg <span class="meta obs-h-sub">${esc(tr("{n} call(s)", {n: t.treg.calls}))} · ${obsUsd(t.treg.usd)}</span></h2>`;
   // the endpoints answer "which tools did it use"; the actions are how it got there
-  h += `<h3>Endpoints called</h3>`;
+  h += `<h3>${esc(tr("Endpoints called"))}</h3>`;
   h += obsToolTable((t.treg.endpoints||[]).map(e => ({...e, tool: e.endpoint_id})), {byUsd: true, provider: true, head: "endpoint"});
-  h += `<h3>treg actions</h3><div class="obs-cap">The steps around each call: search the catalog, read an endpoint's docs, call it.</div>`;
+  h += `<h3>${esc(tr("treg actions"))}</h3><div class="obs-cap">${esc(tr("The steps around each call: search the catalog, read an endpoint's docs, call it."))}</div>`;
   h += obsToolTable(t.treg.tools, {byUsd: true});
-  h += `<h2>Waku Memory <span class="meta obs-h-sub">${t.waku_memory.calls} call(s)</span></h2>`;
+  h += `<h2>Waku Memory <span class="meta obs-h-sub">${esc(tr("{n} call(s)", {n: t.waku_memory.calls}))}</span></h2>`;
   const reads = t.waku_memory.tools.filter(r => r.span === "retrieval");
   const writes = t.waku_memory.tools.filter(r => r.span !== "retrieval");
-  h += `<h3>retrieval: reading memory</h3>` + obsToolTable(reads, {results: true});
-  if (writes.length) h += `<h3>memory_write: saving to memory</h3>` + obsToolTable(writes, {results: true});
+  h += `<h3>${esc(tr("retrieval: reading memory"))}</h3>` + obsToolTable(reads, {results: true});
+  if (writes.length) h += `<h3>${esc(tr("memory_write: saving to memory"))}</h3>` + obsToolTable(writes, {results: true});
   if ((t.waku_memory.recent_queries||[]).length){
-    h += `<h3>Recent searches</h3>`;
+    h += `<h3>${esc(tr("Recent searches"))}</h3>`;
     h += table(["query","tool","came back",""], t.waku_memory.recent_queries.map(q =>
       `<tr><td>${esc(q.query)}</td><td class="meta"><code>${esc(q.tool)}</code></td>
         <td class="meta">${q.results ?? "—"}</td>
         <td>${uiLink(q.retrieval_trace_id ? "match" : "matches", matchesUrl(q.retrieval_trace_id))}</td></tr>`));
   }
-  h += `<h2>Local and MCP tools <span class="meta obs-h-sub">${t.other.calls} call(s)</span></h2>`;
+  h += `<h2>${esc(tr("Local and MCP tools"))} <span class="meta obs-h-sub">${esc(tr("{n} call(s)", {n: t.other.calls}))}</span></h2>`;
   h += obsToolTable(t.other.tools, {source: true});
-  h += `<div class="meta obs-foot">What each tool is: ${uiLink("Tools", "#tools")}.</div>`;
+  h += `<div class="meta obs-foot">${tr("What each tool is: {link}.", {link: uiLink("Tools", "#tools")})}</div>`;
   return h;
 }
 
 // ---------- Memory: the gate, used and kept per turn
 function obsMemory(d, D){
   let h = obsCap("memory");
-  h += `<h2>Retrieval gate</h2>${gateSplit(D.stats)}`;
+  h += `<h2>${esc(tr("Retrieval gate"))}</h2>${gateSplit(D.stats)}`;
   const rows = (d.memory||[]).filter(m => m.gate || m.used != null || m.kept != null || m.searches);
-  h += `<h2>Per turn</h2>`;
+  h += `<h2>${esc(tr("Per turn"))}</h2>`;
   h += table(["turn","gate","Waku Memory searches","used in prompt","kept"], rows.slice(0, 30).map(m =>
     `<tr><td>${esc((m.user_message||"").slice(0, 60))}</td>
       <td>${m.gate ? uiBadge(esc(m.gate), m.gate === "retrieve" ? "ok" : "neutral") : `<span class="meta">—</span>`}</td>
       <td class="meta">${m.searches || 0}</td><td class="meta">${m.used ?? "—"}</td>
-      <td class="meta">${m.kept ?? "—"}${m.local_only ? ` · ${m.local_only} local only` : ""}</td></tr>`));
-  h += `<div class="meta obs-foot">"Used" and "kept" come from each turn's receipt; a turn traced before receipts shows "—" for used.</div>`;
+      <td class="meta">${m.kept ?? "—"}${m.local_only ? ` · ${esc(tr("{n} local only", {n: m.local_only}))}` : ""}</td></tr>`));
+  h += `<div class="meta obs-foot">${esc(tr('"Used" and "kept" come from each turn\'s receipt; a turn traced before receipts shows "—" for used.'))}</div>`;
   return h;
 }
 
@@ -436,15 +436,15 @@ function obsSpend(d){
     {footer: reveal("usage.jsonl","open usage.jsonl")});
   const models = s.by_model || [];
   if (models.length){
-    h += `<h2>By model, all-time</h2>` + table(["model","provider","calls","tokens in","tokens out","at list price"], models.map(r =>
+    h += `<h2>${esc(tr("By model, all-time"))}</h2>` + table(["model","provider","calls","tokens in","tokens out","at list price"], models.map(r =>
       `<tr><td><code>${esc(r.model)}</code></td><td class="meta">${esc(r.provider)}</td><td class="meta">${obsNum(r.calls)}</td>
         <td class="meta">${obsNum(r.in)}</td><td class="meta">${obsNum(r.out)}</td><td class="meta">${obsUsd(r.usd)}</td></tr>`));
   }
   const days = d.spend_by_day || [];
   if (days.length){
     const max = Math.max(...days.map(r => r.total), 0);
-    h += `<h2>Per day</h2><div class="obs-legend">${[["model", 1], ["treg tools", 2], ["Waku Memory", 3]].map(([l, c]) =>
-      `<span><i class="obs-swatch obs-c${c}"></i>${l}</span>`).join("")}</div>`;
+    h += `<h2>${esc(tr("Per day"))}</h2><div class="obs-legend">${[["model", 1], ["treg tools", 2], ["Waku Memory", 3]].map(([l, c]) =>
+      `<span><i class="obs-swatch obs-c${c}"></i>${esc(tr(l))}</span>`).join("")}</div>`;
     h += table(["day","","tokens in","tokens out","$"], days.map(r =>
       `<tr><td class="meta">${esc(r.date.slice(5))}</td>
         <td class="obs-barcell">${obsBar([[r.model, 1, "model " + obsUsd(r.model)], [r.treg, 2, "treg " + obsUsd(r.treg)], [r.memory + r.other, 3, "Waku Memory and other tools " + obsUsd(r.memory + r.other)]], max)}</td>
@@ -459,7 +459,7 @@ function obsEvals(d){
   const e = d.evals || {};
   const verdict = v => v === "pass" ? "ok" : v === "fail" ? "bad" : "neutral";
   // spec 015: the person's own turns first, then the release's evals
-  let h = obsYourTurns(e) + `<h2 id="evals-release">This release</h2><div class="obs-cap">${esc(OBS_CAPTION.release)}</div>`;
+  let h = obsYourTurns(e) + `<h2 id="evals-release">${esc(tr("This release"))}</h2><div class="obs-cap">${esc(tr(OBS_CAPTION.release))}</div>`;
   const det = e.deterministic, run = e.last_run;
   const gate = run ? run.verdict : e.last;
   const open = !!gate && gate.deterministic === "pass" && gate.judge !== "fail";
@@ -520,7 +520,7 @@ function obsEvals(d){
           <td class="meta">${tests(c.tests)}</td>
           <td class="meta">${out(c.url)}view on GitHub</a></td></tr>`));
   }
-  h += `<h2 id="evals-gate">Release gate</h2>`;
+  h += `<h2 id="evals-gate">${esc(tr("Release gate"))}</h2>`;
   h += e.last ? uiCard(`${uiBadge(`deterministic · ${esc(e.last.deterministic)}`, verdict(e.last.deterministic))}
         <span class="obs-gap">${uiBadge(`AI judge · ${esc(e.last.judge)}`, verdict(e.last.judge))}</span>
         <div class="meta">last run ${obsWhen(e.last.ran_at)}. Run it again with <code>make gate</code>.</div>`)
@@ -528,8 +528,8 @@ function obsEvals(d){
                                     : e.hosted ? "The release gate runs in CI before an upgrade, so this container keeps no record of it."
                                              : "never run here yet. Run <code>make gate</code> to fill this in."}</span>`);
   if ((e.history||[]).length){
-    const cnt = s => s ? `${s.passed||0} pass · ${s.failed||0} fail` : "—";
-    h += `<h2>Gate history</h2>` + table(["when","deterministic","AI judge","counts"], e.history.map(r =>
+    const cnt = s => s ? `${s.passed||0} ${tr("pass")} · ${s.failed||0} ${tr("fail")}` : "—";
+    h += `<h2>${esc(tr("Gate history"))}</h2>` + table(["when","deterministic","AI judge","counts"], e.history.map(r =>
       `<tr><td class="meta">${obsWhen(r.ran_at)}</td><td>${uiBadge(esc(r.deterministic), verdict(r.deterministic))}</td>
         <td>${uiBadge(esc(r.judge), verdict(r.judge))}</td>
         <td class="meta">det ${cnt(r.suites&&r.suites.deterministic)} · judge ${cnt(r.suites&&r.suites.judge)}</td></tr>`));
@@ -577,6 +577,7 @@ const obsChargedLine = sp => sp.charged_usd == null ? "all estimated: tokens × 
   : `${obsUsd(sp.charged_usd)} charged + ${obsUsd(sp.estimated_usd)} estimated`;
 function obsCards(m, active){
   return `<div class="obs-strip">${OBS_TABS.map(([k, label]) => {
+    label = esc(tr(label));
     const b = m ? obsCardBody(k, m) : {value: "…", sub: ""};
     const on = k === active;
     return `<a class="obs-tile${on ? " on" : ""}" href="#observability/${k}" data-card="${k}"${on ? ' aria-current="page"' : ""}>
@@ -585,17 +586,17 @@ function obsCards(m, active){
 }
 const obsWindowBar = () => `<div class="obs-windows">${OBS_WINDOWS.map(([k,l]) =>
     uiButton(l, {level: k === OBS.window ? "primary" : "secondary", size: "sm", onclick: `obsWindow('${k}')`})).join("")}
-    ${OBS.loading ? `<span class="meta">loading…</span>` : ""}</div>`;
+    ${OBS.loading ? `<span class="meta">${esc(tr("loading…"))}</span>` : ""}</div>`;
 VIEWS.observability = function(D, sub){
   sub = OBS_TABS.some(([k]) => k === sub) ? sub : "turns";
   if (!OBS.loading && Date.now() - OBS.at > 5000) deferBg(loadObservability);
   const d = OBS.data;
-  let h = `<div class="obs-cap obs-page-cap">${esc(OBS_CAPTION.page)}</div>`;
+  let h = `<div class="obs-cap obs-page-cap">${esc(tr(OBS_CAPTION.page))}</div>`;
   h += obsWindowBar();
   h += obsCards(d && d.summary, sub);
   // no counts on the tabs: the card above each tab carries its numbers
   h += subtabBar("observability", OBS_TABS, sub);
-  if (!d) return h + uiCard(`<span class="empty">reading traces…</span>`);
+  if (!d) return h + uiCard(`<span class="empty">${esc(tr("reading traces…"))}</span>`);
   if (sub === "tools") return h + obsTools(d);
   if (sub === "memory") return h + obsMemory(d, D);
   if (sub === "spend") return h + obsSpend(d);
@@ -610,8 +611,8 @@ function obsJumpRelease(){
 }
 VIEWS.evals = function(D, sub){
   if (!OBS.loading && Date.now() - OBS.at > 5000) deferBg(loadObservability);
-  const h = `<div class="obs-cap obs-page-cap">${esc(OBS_CAPTION.evals)}</div>`;
-  if (!OBS.data) return h + uiCard(`<span class="empty">reading the eval record…</span>`);
+  const h = `<div class="obs-cap obs-page-cap">${esc(tr(OBS_CAPTION.evals))}</div>`;
+  if (!OBS.data) return h + uiCard(`<span class="empty">${esc(tr("reading the eval record…"))}</span>`);
   if (sub !== "release") OBS.jumped = false;
   else if (!OBS.jumped){ OBS.jumped = true; setTimeout(obsJumpRelease, 0); }
   return h + obsEvals(OBS.data);

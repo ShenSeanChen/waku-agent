@@ -40,7 +40,7 @@ function hostedSlackCard(d){
   const s = HOSTED_SLACK.data;
   if (!d.hosted || !s || !s.available) return null;
   const card = {id: "slack", name: "Slack", logo: "logos/connections/slack.svg", why: "",
-                what: "Mention @Waku in a channel, and it answers in the thread."};
+                what: tr("Mention @Waku in a channel, and it answers in the thread.")};
   if (s.connected)
     // Both open Slack's approval page. The first is what a person wants when
     // Waku asks for a new permission: the same workspace, approved again.
@@ -49,7 +49,7 @@ function hostedSlackCard(d){
             action2: {kind: "href", label: "Connect a different workspace", target: s.install_url}};
   if (s.needs_reconnect)
     return {...card, state: "needs-setup", label: "needs sign-in",
-            why: `Waku lost its connection to ${s.team_name}.`,
+            why: tr("Waku lost its connection to {team}.", {team: s.team_name}),
             action: {kind: "href", label: "Reconnect Slack", target: s.install_url}};
   return {...card, state: "not-configured", label: "not connected",
           action: {kind: "href", label: "Add Waku to Slack", target: s.setup_url}};
@@ -60,6 +60,6 @@ function hostedSlackCard(d){
 function hostedSlackLine(d){
   const card = hostedSlackCard(d);
   if (!card || card.state === "connected") return "";
-  return uiNotice("note", card.why ? esc(card.why) : "Waku is not in your Slack yet.",
+  return uiNotice("note", card.why ? esc(card.why) : esc(tr("Waku is not in your Slack yet.")),
     uiLink(esc(card.action.label), "#connections/slack"));
 }
