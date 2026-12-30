@@ -225,7 +225,10 @@ than the one that failed.
 
 `send_message` uses the same path. A message to you (`WAKU_OWNER`) is sent
 without a question. So is a message back into the conversation it was asked
-in, when a reply there needs no yes.
+in, when a reply there needs no yes. Put named contacts in
+`~/.waku/contacts.json` (or `$WAKU_HOME/contacts.json`) as
+`{"Alex": "telegram:77"}` to message someone by name; lookups are
+case-insensitive and still wait for your yes when they point to a third party.
 
 A message to anyone else waits for your yes. Ask "comment on acme/app#12 that
 Sean will review it this week", and nothing is posted. You read on Telegram:

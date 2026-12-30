@@ -62,7 +62,7 @@ Nothing here is a surprise. If you hit one of these, the issue exists.
 |---|---|---|
 | The model picker offers OpenAI models that 404 on use | #137 | — |
 | OpenCode Zen fails with a rate-limit error | #112 | — |
-| `send_message` has no address book, so "message Alex" is refused: it takes `owner` or an address. In `waku` and `waku dashboard` it reaches only the owner and refuses anyone else, because only `waku serve` can ask for a yes | — | — |
+| `send_message` in `waku` and `waku dashboard` reaches only the owner and refuses anyone else, because only `waku serve` can ask for a yes | — | — |
 | A message `send_message` queues waits until `waku serve` runs, or the dashboard on your own machine, which starts the same worker, timers and dispatcher unless `WAKU_DASHBOARD_SERVE=0`; `waku` in the terminal does not send it | — | — |
 | `waku serve` can deliver a chat reply twice when it dies after the channel accepted the reply and before the row is marked `sent` | — | — |
 | `waku serve` and the dashboard's Telegram cannot share one bot token: Telegram allows one poller, and the second one stays idle. `waku serve` says "telegram is blocked" on the line that lists its sources; the dashboard does not | — | — |

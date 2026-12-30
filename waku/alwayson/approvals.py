@@ -391,11 +391,18 @@ def who_may_approve(tool: str, args: dict) -> list[Address]:
 
 # ---- what a call says about itself -----------------------------------------
 
-def _describe_send_message(args: dict) -> str:
+def _describe_send_message(args: dict, home: Path | None = None) -> str:
+    from waku import config
+
     to, body = str(args.get("to", "")).strip(), str(args.get("body", "")).strip()
-    target = outbox.parse_address(to)
-    if target is not None and target[0] == "github":
-        return f'Comment on {target[1]["repo"]}#{target[1]["number"]}: "{body}"'
+    literal = outbox.parse_address(to)
+    resolved = outbox.resolve_address(
+        to, home if home is not None else config.resolve_home().path
+    )
+    if resolved is not None and resolved[0] == "github":
+        return f'Comment on {resolved[1]["repo"]}#{resolved[1]["number"]}: "{body}"'
+    if resolved is not None and literal is None:
+        return f'Send to {to} ({outbox.format_address(*resolved)}): "{body}"'
     return f'Send to {to}: "{body}"'
 
 
@@ -461,7 +468,9 @@ DESCRIBE: dict[str, Callable[[dict], str]] = {
 _MAX_DESCRIPTION_CHARS = 1500
 
 
-def describe(tool: str, args: dict) -> str:
+def describe(tool: str, args: dict, home: Path | None = None) -> str:
+    if tool == "send_message":
+        return _describe_send_message(args, home=home)[:_MAX_DESCRIPTION_CHARS]
     words = DESCRIBE.get(tool)
     text = words(args) if words else _describe_any(tool, args)
     return text[:_MAX_DESCRIPTION_CHARS]

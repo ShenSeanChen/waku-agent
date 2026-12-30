@@ -65,6 +65,34 @@ def format_address(channel: str, target: dict) -> str:
     return f"github:{target.get('repo')}#{target.get('number')}"
 
 
+def read_contacts(home: Path) -> dict[str, str]:
+    """Read `<home>/contacts.json` mapping lowercase alias -> address string."""
+    path = Path(home) / "contacts.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        str(k).strip().lower(): str(v).strip()
+        for k, v in raw.items()
+        if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()
+    }
+
+
+def resolve_address(text: str, home: Path | None = None) -> tuple[str, dict] | None:
+    """Parse a literal address, or look up a contact alias in `<home>/contacts.json`."""
+    parsed = parse_address(text)
+    if parsed is not None or home is None:
+        return parsed
+    alias = (text or "").strip().lower()
+    if not alias:
+        return None
+    target = read_contacts(home).get(alias)
+    return parse_address(target) if target else None
+
+
 def owner_addresses() -> list[tuple[str, dict]]:
     """WAKU_OWNER: where the person who runs this agent can be reached, as a
     comma-separated list of addresses. A value that is not an address is
