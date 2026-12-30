@@ -30,7 +30,6 @@ COMMENT_HASH = hashlib.sha256(json.dumps(
     {"tool": "send_message", "args": COMMENT}, sort_keys=True,
     separators=(",", ":")).encode()).hexdigest()
 THREAD = ("slack", {"channel": "C1", "thread_ts": "1700.0001"})
-GATE = '{"retrieve": false, "query": "", "reason": "test"}'
 
 
 class Clock:
@@ -208,7 +207,6 @@ def test_modes_who_may_approve_is_the_owner(home, monkeypatch):
 def test_park_an_ask_call_stores_it_asks_the_owner_and_runs_nothing(home):
     """Acceptance 5, through waku.respond()."""
     client = ScriptedClient([
-        response([text_block(GATE)]),
         response([tool_block("send_message", COMMENT)], stop_reason="tool_use"),
         response([text_block("SILENT")])])
     run = AgentRun(lambda: _on_clock(make_waku(home, client=client, episodic_store="sqlite"),
@@ -367,7 +365,6 @@ def _parked_run(home, monkeypatch, insert, reply):
     model read in place of the tool's result)."""
     monkeypatch.setenv("WAKU_OWNER", f"telegram:{OWNER_CHAT}")
     client = ScriptedClient([
-        response([text_block(GATE)]),
         response([tool_block("send_message", COMMENT)], stop_reason="tool_use"),
         response([text_block(reply)])])
     seen = []
@@ -514,11 +511,9 @@ def test_ran_before_is_silent_about_a_declined_an_older_and_another_call(home, c
 def test_yes_from_the_owner_runs_only_the_stored_call(home, monkeypatch):
     """Acceptance 6, through waku.respond() and the fake gh."""
     client = ScriptedClient([
-        response([text_block(GATE)]),
         response([tool_block("send_message", COMMENT)], stop_reason="tool_use"),
         response([text_block("SILENT")]),
         # the run that follows the yes, in Ana's thread
-        response([text_block(GATE)]),
         response([text_block("SILENT")])])
     seen = []
     create = client.messages.create

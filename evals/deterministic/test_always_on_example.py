@@ -41,7 +41,6 @@ PROMISE = "I will check issue 12 on Thursday at 09:00."
 NOTE = ("If issue 12 in acme/app is still open, comment on it that Sean will review it "
         "this week.")
 COMMENT = "Sean will review this issue this week."
-GATE = response([text_block('{"retrieve": false, "query": "", "reason": "test"}')])
 
 
 class Clock:
@@ -89,19 +88,16 @@ def test_the_example_runs_from_mondays_message_to_thursdays_comment(tmp_path, mo
 
     client = ScriptedClient([
         # Monday: set the timer, answer Ana
-        GATE,
         response([tool_block("schedule_task", {"when": "2026-11-19T09:00", "note": NOTE})],
                  stop_reason="tool_use"),
         response([text_block(PROMISE)]),
         # Thursday: look at the issue, try to comment, say nothing
-        GATE,
         response([tool_block("github_read", {"command": "issue view", "number": 12,
                                              "repo": "acme/app"})], stop_reason="tool_use"),
         response([tool_block("send_message", {"to": "github:acme/app#12", "body": COMMENT})],
                  stop_reason="tool_use"),
         response([text_block("SILENT")]),
         # after Sean's yes: the outcome arrives in Ana's thread; nothing to add
-        GATE,
         response([text_block("SILENT")]),
     ])
 

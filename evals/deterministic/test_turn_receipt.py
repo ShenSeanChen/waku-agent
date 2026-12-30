@@ -247,6 +247,7 @@ def _script():
 def _app(tmp_path, client):
     app = make_waku(tmp_path / "home", client=client, graph_workflows=True, consolidate_every=1,
                     model=SONNET, small_model=HAIKU)
+    app.memory.episodes.add("Alex planned a demo.", happened_at="2026-01-01")
     app.tools.register(Tool(
         name="treg_catalog_call_read", description="call a treg endpoint",
         input_schema={"type": "object"},

@@ -142,7 +142,7 @@ def test_a_reply_without_a_report_sends_nothing_and_has_no_card(tmp_path, monkey
 
 
 def test_without_waku_memory_the_report_stays_in_the_reply(tmp_path, monkeypatch):
-    app = _app(tmp_path, monkeypatch, [GATE, response([text_block(REPLY)])], bridge=None)
+    app = _app(tmp_path, monkeypatch, [response([text_block(REPLY)])], bridge=None)
     result, cards = _turn(app)
     assert app.memory.remember is None
     assert (result.reply, cards) == (REPLY, [])
