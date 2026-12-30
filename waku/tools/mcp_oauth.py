@@ -57,8 +57,13 @@ from urllib.parse import parse_qs, urlparse
 
 try:
     import fcntl
-except ImportError:  # Windows has no fcntl: the refused-refresh re-read still helps
+except ImportError:
     fcntl = None
+
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
 
 from mcp.client.auth import OAuthClientProvider, TokenStorage
 from mcp.client.auth.exceptions import OAuthFlowError
@@ -228,23 +233,32 @@ class FileTokenStorage(TokenStorage):
             data["expires_at"] = time.time() + int(tokens.expires_in)
         self._write(data)
 
+    @staticmethod
+    def _try_lock(fd: int) -> None:
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        assert msvcrt is not None
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+
     async def lock(self):
         """An exclusive lock on this server's tokens across processes, or None.
 
         A refresh spends the refresh token, so only one process may hold one
-        in flight. The lock is `flock` on a file beside the tokens, which the
-        operating system releases if the holder dies. This waits on the event
-        loop rather than blocking it, and gives up after LOCK_TIMEOUT."""
-        if fcntl is None:
+        in flight. The lock uses `flock` on POSIX and `msvcrt.locking` on
+        Windows, which the OS releases if the holder dies. This waits on the
+        event loop rather than blocking it, and gives up after LOCK_TIMEOUT."""
+        if fcntl is None and msvcrt is None:
             return None
         self._path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self._path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
         deadline = time.monotonic() + LOCK_TIMEOUT
         while True:
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self._try_lock(fd)
                 return fd
-            except BlockingIOError:
+            except (BlockingIOError, PermissionError):
                 if time.monotonic() > deadline:
                     os.close(fd)
                     return None
@@ -253,7 +267,11 @@ class FileTokenStorage(TokenStorage):
     @staticmethod
     def unlock(fd) -> None:
         if fd is not None:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            elif msvcrt is not None:
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
             os.close(fd)
 
     async def get_client_info(self):
