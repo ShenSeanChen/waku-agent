@@ -297,3 +297,58 @@ def test_delete_episode_busts_the_episodes_cache(monkeypatch, fake_notion, tmp_p
 
     after = dashboard.collect()   # cache busted → refetch, not the stale pair
     assert [e["summary"] for e in after["episodes"]] == ["second"]
+
+
+def test_manage_memory_fact_update_accepts_opaque_string_id():
+    """Hosted fact stores (mem0/zep/supabase) hand out UUID string ids. The
+    schema says id is int|string and base.FactId is int|str — the tool must pass
+    the id back verbatim, not parse it as an int (base.py: 'Never parse it')."""
+    from waku.tools.memory_admin import make_manage_memory_tool
+
+    calls = []
+
+    class _Facts:
+        def update(self, fact_id, content, subject=None):
+            calls.append((fact_id, content, subject))
+            return True
+
+    memory = types.SimpleNamespace(facts=_Facts(), episodes=None)
+    tool = make_manage_memory_tool(memory)
+    assert tool.fn("update", kind="fact", id="fact-a1b2c3", content="new") == \
+        "Updated fact #fact-a1b2c3."
+    assert calls == [("fact-a1b2c3", "new", None)]
+
+
+def test_manage_memory_fact_delete_accepts_opaque_string_id():
+    from waku.tools.memory_admin import make_manage_memory_tool
+
+    calls = []
+
+    class _Facts:
+        def delete(self, fact_id):
+            calls.append(fact_id)
+            return True
+
+    memory = types.SimpleNamespace(facts=_Facts(), episodes=None)
+    tool = make_manage_memory_tool(memory)
+    assert tool.fn("delete", kind="fact", id="fact-a1b2c3") == \
+        "Deleted fact #fact-a1b2c3."
+    assert calls == ["fact-a1b2c3"]
+
+
+def test_manage_memory_fact_numeric_string_id_still_coerced_to_int():
+    """Control assertion: a numeric string id (sqlite) must still reach the
+    store as an int, exactly as before — passes both before and after the fix."""
+    from waku.tools.memory_admin import make_manage_memory_tool
+
+    calls = []
+
+    class _Facts:
+        def update(self, fact_id, content, subject=None):
+            calls.append(fact_id)
+            return True
+
+    memory = types.SimpleNamespace(facts=_Facts(), episodes=None)
+    tool = make_manage_memory_tool(memory)
+    assert tool.fn("update", kind="fact", id="7", content="new") == "Updated fact #7."
+    assert calls == [7]
