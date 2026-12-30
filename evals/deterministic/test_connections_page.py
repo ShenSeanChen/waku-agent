@@ -77,7 +77,7 @@ def test_each_group_holds_the_cards_the_spec_names(home):
     apps = [c["id"] for c in _group(page, "apps")["cards"]]
     assert apps[:3] == ["app-linear", "app-notion", "app-github"], "the starter list comes first"
     assert set(apps) == {"app-linear", "app-notion", "app-github", "google_calendar",
-                         "apple_calendar", "apple_tools", "tavily", "treg"}
+                         "apple_calendar", "apple_tools", "pdf", "tavily", "treg"}
     assert [c["id"] for c in page["developers"]["cards"]] == ["otel"]
     memory = _group(page, "memory")
     assert [c["id"] for c in memory["cards"]] == ["waku-memory", "notion", "typesafe"]
